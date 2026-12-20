@@ -86,6 +86,9 @@ data/sample/**/*.bak
 *.pkl
 *.pickle
 
+# Allow the tracked synthetic sample dataset used by the Streamlit app.
+!data/sample/ecommerce_sales_sample.csv
+
 # --- Logs / runtime files ---
 *.log
 logs/

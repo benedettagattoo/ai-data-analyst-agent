@@ -1,140 +1,120 @@
-# AI Data Analyst Agent
+# AI Data Analyst
 
-An AI-powered data analyst assistant designed to help users explore datasets, ask questions in natural language, and receive grounded analysis through SQL/Python execution and visual outputs. This repository is being developed as a professional, portfolio-ready project.
+A local-first Streamlit dashboard for exploring CSV datasets. The current release covers the foundation: a validated CSV loader, a synthetic demo dataset, and working Overview, Dataset Explorer, Data Quality, and Statistics pages. AI, SQL, Python execution, and custom visualizations are intentionally planned for later phases.
 
-## Project Description
+## What works today
 
-The goal of this project is to build an agentic data analysis application that can load structured datasets, reason about user questions, execute analysis steps using tools (SQL/Python/visualization), and present clear, reproducible insights.
+- **CSV Data Loader** (`src/data_loader.py`)
+  - Loads local paths, `pathlib.Path`, `StringIO`, `BytesIO`, and Streamlit-style uploaded files.
+  - Optional single-character separator (default `,`; semicolon, tab, and pipe are supported by the UI).
+  - Strict validation: empty/header-only files, invalid UTF-8, null bytes, malformed quotes, inconsistent row lengths, empty/duplicate column names, and invalid separators are rejected with clear errors.
+  - Profiling helpers return JSON-compatible metadata and descriptive statistics without mutating the source DataFrame.
 
-The project has moved beyond pure scaffolding: the first functional module, a validated CSV data loader with profiling helpers, is now implemented and tested. The rest of the analysis and agent layers are still planned.
-
-## Planned Features
-
-> **Status legend:** ✅ Implemented | 🚧 In progress | 📝 Planned
-
-### Core capabilities
-- ✅ Load CSV files from local paths and file-like objects (Streamlit-ready)
-- ✅ Validate CSV files (empty files, header-only files, invalid UTF-8, malformed/inconsistent rows)
-- ✅ Return a pandas DataFrame
-- ✅ Extract dataset metadata (shape, columns, dtypes, missing values, duplicates, memory usage)
-- ✅ Generate JSON-compatible descriptive statistics
-- ✅ Unit tests with pytest for the CSV loader
-- 📝 Load additional formats (e.g., Excel) and database sources
-- 📝 Natural-language question answering over tabular data
-- 📝 SQL-based querying for structured analysis
-- 📝 Python-based analysis for transformations and computations
-- 📝 Automatic chart/table generation for results
-- 📝 Agent orchestration with tool selection and step-by-step reasoning
-- 📝 Streamlit-based interactive UI
-- 📝 Configuration via environment variables (`.env`)
-
-### Safety and quality
-- ✅ Reject inconsistent CSV row lengths before pandas can silently infer an index or fill missing fields with NaN
-- ✅ Return strict JSON-compatible profiling output (`json.dumps(result, allow_nan=False)`)
-- ✅ Profiling functions do not modify the original DataFrame
-- 📝 Input validation and guardrails for query/code execution
-- 📝 Clearer user-facing error messages in the future UI
-- 📝 Reproducible deployment/demo instructions
-
-### Implemented so far
-- ✅ Initial repository and Git setup
-- ✅ Isolated Conda environment (`ai-analyst`, Python 3.12) created locally
-- ✅ Professional project folder structure and module stubs
-- ✅ Base `.gitignore` and `.env.example`
-- ✅ Dependencies declared in `requirements.txt` and `requirements-dev.txt`
-- ✅ CSV Data Loader (`src/data_loader.py`) with validation and profiling helpers
-- ✅ Pytest suite for the CSV Data Loader (`tests/test_data_loader.py`)
-
-## Planned Technology Stack
-
-> Technologies listed below are planned unless marked as currently used.
-
-- **Language:** Python 3.12 (environment configured)
-- **Data processing:** pandas 2.x and NumPy 2.x ✅
-- **Testing:** pytest ✅
-- **App/UI (planned):** Streamlit
-- **SQL execution (planned):** SQLite / DuckDB / SQLAlchemy (to be decided)
-- **AI/LLM integration (planned):** OpenAI API (via `OPENAI_API_KEY`)
-- **Visualization (planned):** matplotlib / plotly / Streamlit charts (to be decided)
-- **Environment/config:** Conda, `.env` / `.env.example`
-- **Version control:** Git + GitHub
-
-## Project Structure
-
-```text
-ai-data-analyst-agent/
-├── app.py                    # Application entry point (UI/bootstrap) - stub
-├── README.md                 # Project documentation
-├── requirements.txt          # Runtime dependencies (pandas, NumPy)
-├── requirements-dev.txt      # Runtime + test dependencies (pytest)
-├── .env.example              # Environment variable template
-├── .gitignore                # Git ignore rules
-├── data/
-│   └── sample/               # Trackable sample datasets (placeholder .gitkeep)
-├── src/
-│   ├── __init__.py           # Core package marker / package doc
-│   ├── agent.py              # Agent orchestration (planned)
-│   ├── data_loader.py        # CSV loading, validation, and profiling ✅
-│   ├── python_engine.py      # Python analysis execution (planned)
-│   ├── sql_engine.py         # SQL execution engine (planned)
-│   ├── tools.py              # Agent tool definitions (planned)
-│   └── visualization.py      # Charts/tables output (planned)
-└── tests/
-    ├── __init__.py
-    └── test_data_loader.py   # CSV loader unit tests ✅
-```
-
-## CSV Data Loader Behavior
-
-`src/data_loader.py` currently supports:
-
-- Local paths (`str` or `pathlib.Path`)
-- `io.StringIO` and `io.BytesIO`
-- Streamlit-style uploaded file objects with `read()`/`seek()`
-- Optional single-character `sep` parameter (default `","`; use `";"` for semicolon-separated files)
-
-Validation rules:
-
-- Empty files and header-only files are rejected.
-- Invalid UTF-8 input, embedded null characters, and closed file-like objects are rejected.
-- Empty and duplicate column names are rejected with clear errors.
-- `sep` must be a single character; newline and null separators are rejected.
-- CSV rows are scanned incrementally with strict parsing, so malformed quotation marks are rejected. Quoted delimiters, multiline quoted fields, and explicitly empty fields (for example `a,,b`) are preserved. Unquoted whitespace-only lines are skipped, matching pandas.
-- Every data row must have the same number of fields as the header. This catches both missing fields (which pandas would otherwise fill with `NaN`) and extra fields (which pandas may otherwise treat as an index).
-
-Row validation is incremental, but the source is still read into memory as text first; this is not a fully streaming loader.
-
-Profiling output is JSON-compatible: NumPy scalars, `NaN`, and infinite values are converted to native Python values or `None`, so results can be serialized with `json.dumps(result, allow_nan=False)`. Descriptive statistics are built directly from `DataFrame.to_dict()` (without a JSON round trip), preserving small non-zero values such as `1.23e-11`. Descriptive statistics are returned separately from metadata. No data is sent to external APIs or LLMs.
+- **Streamlit dashboard** (`app.py`)
+  - Modern SaaS-style light theme with centralized tokens in `src/ui/theme.py` and native Streamlit theming in `.streamlit/config.toml`.
+  - Dark navy sidebar with custom navigation styling, compact dataset status, and Coming soon badges.
+  - Sidebar navigation: Overview, Dataset Explorer, Data Quality, Statistics, Visualizations (Coming soon), Ask AI (Coming soon).
+  - Welcome screen with CSV drag-and-drop upload, separator selector, explicit **Load dataset** action, and **Try sample dataset** button.
+  - Session state stores the active DataFrame, dataset name/source, metadata, statistics, separator preference, current page, and load messages. Data is parsed and profiled only on explicit load actions.
+  - Invalid uploads show friendly errors; a previously loaded dataset remains active and is clearly identified in the sidebar.
+  - **Clear dataset** resets dataset state, clears the uploader widget, and returns to the welcome screen.
+  - **Overview:** four dynamic KPI cards (rows, columns, missing values as a percentage of all cells, duplicate rows), dataset summary with memory usage, data-quality indicators, and an interactive preview with a row-count selector.
+  - **Dataset Explorer:** column multiselect, row-limit slider, interactive table, and column names/dtypes.
+  - **Data Quality:** Overview-style KPI cards, labeled Plotly charts for missing counts and percentages, dynamic zero-based percentage axis, duplicate count/percentage, and column quality table.
+  - **Statistics:** descriptive statistics split by actual pandas dtypes into numerical, categorical (text/category/boolean), and datetime tables, with em dashes for unavailable values and clear empty-state messages.
+  - No external APIs or LLMs are called; uploaded data stays in the local app session.
 
 ## Installation
 
-Use the existing Conda environment (do not install into `base`):
+Use the existing Conda environment. Do not install into `base`.
 
 ```bash
 conda activate ai-analyst
 python -m pip install -r requirements-dev.txt
 ```
 
-If `conda activate` is unavailable in your terminal, use:
+If `conda activate` is unavailable:
 
 ```bash
 source /opt/anaconda3/bin/activate ai-analyst
 python -m pip install -r requirements-dev.txt
 ```
 
-Run the tests:
+Or without activating the environment:
 
 ```bash
-python -m pytest -v
+/opt/anaconda3/bin/conda run -n ai-analyst python -m pip install -r requirements-dev.txt
 ```
 
-Or without activating the environment:
+## Run the app
+
+```bash
+/opt/anaconda3/bin/conda run -n ai-analyst streamlit run app.py
+```
+
+Equivalent form when the environment is activated:
+
+```bash
+streamlit run app.py
+```
+
+The default local URL is <http://localhost:8501>. The server is configured as headless, so it will not try to open a browser automatically.
+
+## Run the tests
 
 ```bash
 /opt/anaconda3/bin/conda run -n ai-analyst python -m pytest -v
 ```
 
-## Usage Example
+The suite covers the CSV loader (49 tests), dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, and Streamlit AppTest rendering/sample loading.
+
+## Sample dataset
+
+`data/sample/ecommerce_sales_sample.csv` is a reproducible synthetic dataset generated by `scripts/generate_sample_data.py` (fixed seed `42`).
+
+Regenerate it with:
+
+```bash
+/opt/anaconda3/bin/conda run -n ai-analyst python scripts/generate_sample_data.py
+```
+
+Metadata:
+
+- 5,000 rows and 16 columns.
+- 24 months: 2024-01-01 through 2025-12-31.
+- 25 intentional exact duplicate rows.
+- 200 missing cells: 50 each in `customer_segment`, `city`, `category`, and `payment_method` (about 1% per field).
+- European countries with matching cities; repeat customers keep consistent attributes.
+- Currency is EUR; discounts are fractions (for example `0.10` means 10%).
+
+Column meanings:
+
+| Column | Meaning |
+| --- | --- |
+| `order_id` | Synthetic order identifier |
+| `order_date` | ISO date (`YYYY-MM-DD`) |
+| `customer_id` | Synthetic repeat-customer identifier |
+| `customer_segment` | Consumer, Corporate, or Home Office |
+| `country` | European country |
+| `city` | City matching the country |
+| `category` | Product category |
+| `product_name` | Product within the category |
+| `quantity` | Units ordered |
+| `unit_price` | Unit list price in EUR |
+| `unit_cost` | Estimated unit cost in EUR |
+| `discount` | Discount fraction |
+| `revenue` | Recognized revenue in EUR |
+| `profit` | Recognized profit in EUR |
+| `payment_method` | Payment method |
+| `order_status` | Delivered, Shipped, Processing, or Cancelled |
+
+Financial rules:
+
+- For non-cancelled orders: `revenue = quantity * unit_price * (1 - discount)` and `profit = revenue - quantity * unit_cost`, rounded to two decimals.
+- For cancelled orders, recognized revenue and profit are `0.00`.
+- The data is entirely synthetic and contains no real personal information.
+
+## Usage example (loader)
 
 ```python
 import io
@@ -154,9 +134,6 @@ csv_content = (
 )
 
 df = load_csv(io.StringIO(csv_content))
-# Local path example: df = load_csv("data/sample/people.csv")
-# Semicolon example: df = load_csv(io.StringIO("name;age\nAna;30\n"), sep=";")
-
 metadata = get_dataset_metadata(df, source_name="people.csv")
 statistics = get_descriptive_statistics(df)
 
@@ -165,42 +142,66 @@ print(metadata["duplicate_rows"])    # 1
 print(statistics["age"]["count"])    # 3.0
 ```
 
-## Development Roadmap
+## Project structure
 
-### Phase 1 — Project foundation
-- [x] Initialize Git repository and remote
-- [x] Create isolated Conda environment
-- [x] Create project structure and module stubs
-- [x] Add baseline documentation and configuration templates
-- [x] Define dependencies in `requirements.txt` and `requirements-dev.txt`
-- [ ] Add initial sample dataset(s)
+```text
+ai-data-analyst-agent/
+├── app.py                         # Streamlit entry point
+├── README.md
+├── requirements.txt               # Runtime dependencies
+├── requirements-dev.txt           # Runtime + pytest dependencies
+├── .streamlit/config.toml         # Theme and server settings
+├── .env.example
+├── .gitignore
+├── data/
+│   └── sample/
+│       └── ecommerce_sales_sample.csv
+├── scripts/
+│   └── generate_sample_data.py    # Reproducible sample generator
+├── src/
+│   ├── __init__.py
+│   ├── data_loader.py             # CSV loading, validation, profiling
+│   ├── agent.py                   # Planned
+│   ├── python_engine.py           # Planned
+│   ├── sql_engine.py              # Planned
+│   ├── tools.py                   # Planned
+│   ├── visualization.py           # Planned
+│   └── ui/
+│       ├── components.py          # KPI/table/chart helpers
+│       ├── layout.py              # Sidebar, styles, page header
+│       ├── sample_data.py         # Sample path and documentation
+│       ├── state.py               # Session state and load actions
+│       ├── theme.py               # Centralized design tokens and CSS
+│       └── pages/
+│           ├── overview.py
+│           ├── dataset_explorer.py
+│           ├── data_quality.py
+│           ├── statistics.py
+│           ├── visualizations.py  # Coming soon
+│           └── ask_ai.py          # Coming soon
+└── tests/
+    ├── test_data_loader.py
+    ├── test_ui_and_sample.py
+    ├── test_ui_redesign.py
+    └── test_statistics_regression.py
+```
 
-### Phase 2 — Data and execution layer
-- [x] Implement CSV loading and validation (`src/data_loader.py`)
-- [x] Add dataset metadata and descriptive statistics helpers
-- [x] Write unit tests for the CSV loader
-- [ ] Implement SQL query execution (`src/sql_engine.py`)
-- [ ] Implement Python analysis execution (`src/python_engine.py`)
-- [ ] Add visualization helpers (`src/visualization.py`)
+## Roadmap
 
-### Phase 3 — Agent and UI
-- [ ] Define agent tools and orchestration (`src/tools.py`, `src/agent.py`)
-- [ ] Build the app interface (`app.py`)
-- [ ] Connect LLM-driven reasoning to analysis tools
-- [ ] Add an end-to-end demo flow
+- [x] Repository, Conda environment, dependencies, and project structure
+- [x] Validated CSV loader with metadata and descriptive statistics
+- [x] Synthetic sample dataset and generator
+- [x] Streamlit dashboard with Overview, Dataset Explorer, Data Quality, and Statistics
+- [ ] Visualizations page with configurable charts
+- [ ] SQL query execution
+- [ ] Python analysis execution
+- [ ] Agent orchestration and tool selection
+- [ ] Ask AI natural-language analysis (no external services connected yet)
+- [ ] Additional formats/sources and deployment polish
 
-### Phase 4 — Polish for portfolio
-- [ ] Improve README with screenshots/demo
-- [ ] Add robust error handling and safeguards to remaining modules
-- [ ] Add CI/testing workflow
-- [ ] Prepare deployment/demo instructions
+## Current limitations
 
-## Current Development Status
-
-**Current stage:** CSV data loader implemented and tested; remaining modules are still planned.
-
-- CSV loading, validation, metadata, and descriptive statistics are implemented in `src/data_loader.py`.
-- The pytest suite covers local paths, `StringIO`, `BytesIO`, semicolon separators, validation failures, JSON serialization, and DataFrame preservation.
-- Streamlit, SQL, Python execution, visualization, and AI/LLM functionality are **not implemented yet**.
-- No data is sent to external APIs or LLMs.
-- Next step: add a small sample dataset under `data/sample/`, then implement the SQL engine.
+- CSV row validation scans rows incrementally but still reads the source into memory as text; it is not a fully streaming loader.
+- The Visualizations and Ask AI pages are explicitly placeholders.
+- No SQL engine, Python execution engine, AI agent, or external API integration is implemented.
+- The dashboard is designed for local, single-session use; dataset state is not persisted after the browser session ends.
