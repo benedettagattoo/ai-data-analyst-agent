@@ -112,3 +112,6 @@ Icon?
 ._*
 .Spotlight-V100
 .Trashes
+
+# --- Generated Phase 3 chart gallery (local inspection only) ---
+artifacts/chart_gallery.html
