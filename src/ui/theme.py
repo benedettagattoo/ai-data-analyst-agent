@@ -158,7 +158,6 @@ div[data-testid="stContainer"] {{
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(5) label[data-testid="stRadioOption"]::before {{ content: "◔"; }}
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(6) label[data-testid="stRadioOption"]::before {{ content: "✦"; }}
 
-[data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(5) label[data-testid="stRadioOption"]::after,
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(6) label[data-testid="stRadioOption"]::after {{
   content: "Coming soon";
   margin-left: auto;

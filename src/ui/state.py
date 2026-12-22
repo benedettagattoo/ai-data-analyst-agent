@@ -45,6 +45,21 @@ class DatasetPayload:
     statistics: dict[str, dict[str, Any]]
 
 
+VIZ_DEFAULTS: dict[str, Any] = {
+    "viz_chart_type": "bar",
+    "viz_spec_signature": None,
+    "viz_last_spec": None,
+    "viz_last_figure": None,
+    "viz_last_prepared": None,
+    "viz_last_error": None,
+    "viz_last_empty": False,
+    "viz_filters": [],
+    "viz_filter_id": 0,
+    "viz_widget_nonce": 0,
+    "viz_pending_reset": False,
+}
+
+
 def initialize_state() -> None:
     """Initialize Streamlit session-state keys used by the app."""
     defaults: dict[str, Any] = {
@@ -58,6 +73,7 @@ def initialize_state() -> None:
         "load_error": None,
         "load_notice": None,
         "uploader_key": 0,
+        **VIZ_DEFAULTS,
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
@@ -73,6 +89,8 @@ def clear_dataset_state(*, reset_page: bool = True) -> None:
     st.session_state["load_error"] = None
     st.session_state["load_notice"] = None
     st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+    reset_visualization_state()
+    st.session_state["viz_pending_reset"] = True
     if reset_page:
         st.session_state["current_page"] = "Overview"
 
@@ -108,8 +126,19 @@ def build_payload(
     )
 
 
+def reset_visualization_state() -> None:
+    """Clear chart builder selections and rendered chart artifacts."""
+    nonce = int(st.session_state.get("viz_widget_nonce", 0)) + 1
+    for key, value in VIZ_DEFAULTS.items():
+        st.session_state[key] = value
+    # Bump nonce so stale widget keys from a previous dataset are never reused.
+    st.session_state["viz_widget_nonce"] = nonce
+    st.session_state["viz_filters"] = []
+    st.session_state["viz_filter_id"] = 0
+
+
 def set_active_dataset(payload: DatasetPayload, *, notice: str | None = None) -> None:
-    """Store a loaded dataset in session state."""
+    """Store a loaded dataset in session state and reset stale chart state."""
     st.session_state["dataset_df"] = payload.dataframe
     st.session_state["dataset_name"] = payload.name
     st.session_state["dataset_source"] = payload.source
@@ -117,6 +146,8 @@ def set_active_dataset(payload: DatasetPayload, *, notice: str | None = None) ->
     st.session_state["statistics"] = payload.statistics
     st.session_state["load_error"] = None
     st.session_state["load_notice"] = notice
+    reset_visualization_state()
+    st.session_state["viz_pending_reset"] = True
 
 
 def _format_load_error(error: Exception) -> str:
