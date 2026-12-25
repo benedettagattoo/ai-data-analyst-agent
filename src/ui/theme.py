@@ -18,7 +18,7 @@ PALETTE = {
     "warning": "#F59E0B",
     "error": "#EF4444",
     "text": "#0F172A",
-    "secondary_text": "#64748B",
+    "secondary_text": "#475569",
     "border": "#E2E8F0",
 }
 
@@ -42,7 +42,16 @@ _ICON_PATHS: dict[str, str] = {
     "explore": '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m14.5 14.5 5 5"/><path d="M10.5 8v5M8 10.5h5"/>',
     "quality": '<path d="M12 3.5 19 6v5.5c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2 2 4-4"/>',
     "statistics": '<path d="M4 19.5h16"/><rect x="5.5" y="12" width="3" height="5" rx="1"/><rect x="10.5" y="8" width="3" height="9" rx="1"/><rect x="15.5" y="4" width="3" height="13" rx="1"/>',
+    "database": '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/><path d="M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>',
 }
+
+_DB_ICON_MASK = (
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' "
+    "fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E"
+    "%3Cellipse cx='12' cy='5.5' rx='8' ry='3'/%3E"
+    "%3Cpath d='M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6'/%3E"
+    "%3Cpath d='M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6'/%3E%3C/svg%3E"
+)
 
 GLOBAL_CSS = f"""
 <style>
@@ -70,6 +79,7 @@ h1, h2, h3, h4 {{
   letter-spacing: -0.02em;
 }}
 p, li, .stCaption {{ color: var(--ada-secondary); }}
+[data-testid="stCaptionContainer"] {{ opacity: 1; }}
 .ada-subtitle {{
   color: var(--ada-text);
   font-size: 1.02rem;
@@ -81,6 +91,50 @@ div[data-testid="stContainer"] {{
   border: 1px solid var(--ada-border) !important;
   border-radius: 14px !important;
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+}}
+
+/* Buttons ----------------------------------------------------------------- */
+/* Button labels live in nested <p> elements; inherit the button's own color
+   so enabled, hover, active, focus and disabled states stay consistent. */
+button p, button li, button .stCaption {{
+  color: inherit;
+}}
+button[data-testid="stBaseButton-primary"]:not(:disabled) {{
+  color: #FFFFFF !important;
+  background-color: var(--ada-primary) !important;
+  border-color: var(--ada-primary) !important;
+}}
+button[data-testid="stBaseButton-primary"]:not(:disabled):hover,
+button[data-testid="stBaseButton-primary"]:not(:disabled):focus-visible {{
+  color: #FFFFFF !important;
+  background-color: var(--ada-primary-hover) !important;
+  border-color: var(--ada-primary-hover) !important;
+}}
+button[data-testid="stBaseButton-primary"]:not(:disabled):focus-visible {{
+  outline: 2px solid #FFFFFF;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.45);
+}}
+button[data-testid="stBaseButton-primary"]:not(:disabled):active {{
+  color: #FFFFFF !important;
+  background-color: #4338CA !important;
+  border-color: #4338CA !important;
+}}
+button[data-testid="stBaseButton-primary"]:disabled {{
+  color: #64748B !important;
+  background-color: #E2E8F0 !important;
+  border-color: #CBD5E1 !important;
+  cursor: not-allowed;
+}}
+
+/* Native SQL editor -------------------------------------------------------- */
+[data-testid="stTextArea"] textarea {{
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  padding: 0.8rem 0.9rem;
+  tab-size: 2;
+  resize: vertical;
 }}
 
 /* Sidebar ---------------------------------------------------------------- */
@@ -156,9 +210,17 @@ div[data-testid="stContainer"] {{
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(3) label[data-testid="stRadioOption"]::before {{ content: "◇"; }}
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(4) label[data-testid="stRadioOption"]::before {{ content: "∿"; }}
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(5) label[data-testid="stRadioOption"]::before {{ content: "◔"; }}
-[data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(6) label[data-testid="stRadioOption"]::before {{ content: "✦"; }}
+[data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(6) label[data-testid="stRadioOption"]::before {{
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  background-color: currentColor;
+  -webkit-mask: center / contain no-repeat url("{_DB_ICON_MASK}");
+  mask: center / contain no-repeat url("{_DB_ICON_MASK}");
+}}
+[data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(7) label[data-testid="stRadioOption"]::before {{ content: "✦"; }}
 
-[data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(6) label[data-testid="stRadioOption"]::after {{
+[data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(7) label[data-testid="stRadioOption"]::after {{
   content: "Coming soon";
   margin-left: auto;
   padding: 0.12rem 0.4rem;
@@ -320,6 +382,7 @@ div[data-testid="stContainer"] {{
   margin: 0.35rem 0 1rem;
 }}
 .kpi-grid--two {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.kpi-grid--three {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
 .kpi-card {{
   background: var(--ada-card);
   border: 1px solid var(--ada-border);
@@ -388,11 +451,12 @@ div[data-testid="stContainer"] {{
 
 @media (max-width: 1100px) {{
   .kpi-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  .kpi-grid--three {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   .ada-card-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 }}
 @media (max-width: 640px) {{
   .block-container {{ padding: 1.1rem 1rem 2rem; }}
-  .kpi-grid, .ada-card-grid {{ grid-template-columns: 1fr; }}
+  .kpi-grid, .kpi-grid--three, .ada-card-grid {{ grid-template-columns: 1fr; }}
   .kpi-label {{ text-align: left; }}
   .kpi-value {{ white-space: normal; }}
 }}

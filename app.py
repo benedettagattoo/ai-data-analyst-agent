@@ -5,7 +5,15 @@ from __future__ import annotations
 import streamlit as st
 
 from src.ui.layout import inject_styles, render_sidebar
-from src.ui.pages import ask_ai, data_quality, dataset_explorer, overview, statistics, visualizations
+from src.ui.pages import (
+    ask_ai,
+    data_quality,
+    dataset_explorer,
+    overview,
+    sql_workspace,
+    statistics,
+    visualizations,
+)
 from src.ui.state import initialize_state
 
 
@@ -32,6 +40,8 @@ def main() -> None:
         statistics.render()
     elif page == "Visualizations":
         visualizations.render()
+    elif page == "SQL Workspace":
+        sql_workspace.render()
     elif page == "Ask AI":
         ask_ai.render()
     else:

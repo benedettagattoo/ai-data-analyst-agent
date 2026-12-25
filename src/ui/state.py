@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from src.data_loader import get_dataset_metadata, get_descriptive_statistics, load_csv
+from src.sql_engine import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_SECONDS
 from src.ui.sample_data import (
     SAMPLE_DATASET_NAME,
     SAMPLE_DATASET_PATH,
@@ -22,8 +23,12 @@ PAGE_NAMES = [
     "Data Quality",
     "Statistics",
     "Visualizations",
+    "SQL Workspace",
     "Ask AI",
 ]
+SQL_DEFAULT_QUERY = "SELECT *\nFROM dataset\nLIMIT 20"
+SQL_EXAMPLE_PLACEHOLDER = "Select an example..."
+SQL_HISTORY_LIMIT = 20
 SEPARATOR_OPTIONS: dict[str, str] = {
     "Comma (,)": ",",
     "Semicolon (;)": ";",
@@ -59,6 +64,19 @@ VIZ_DEFAULTS: dict[str, Any] = {
     "viz_pending_reset": False,
 }
 
+SQL_DEFAULTS: dict[str, Any] = {
+    "sql_editor": SQL_DEFAULT_QUERY,
+    "sql_result": None,
+    "sql_history": [],
+    "sql_max_rows": DEFAULT_MAX_ROWS,
+    "sql_timeout_seconds": DEFAULT_TIMEOUT_SECONDS,
+    "sql_example_choice": SQL_EXAMPLE_PLACEHOLDER,
+    "sql_examples": {},
+    "sql_history_choice": 0,
+    "sql_dataset_generation": 0,
+    "sql_bound_dataframe_id": None,
+}
+
 
 def initialize_state() -> None:
     """Initialize Streamlit session-state keys used by the app."""
@@ -70,13 +88,23 @@ def initialize_state() -> None:
         "statistics": None,
         "active_separator_label": DEFAULT_SEPARATOR_LABEL,
         "current_page": "Overview",
+        "dataset_generation": 0,
         "load_error": None,
         "load_notice": None,
         "uploader_key": 0,
         **VIZ_DEFAULTS,
+        **SQL_DEFAULTS,
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
+
+
+def reset_sql_state() -> None:
+    """Reset SQL Workspace state without touching the active dataset."""
+    generation = int(st.session_state.get("dataset_generation", 0))
+    for key, value in SQL_DEFAULTS.items():
+        st.session_state[key] = value
+    st.session_state["sql_dataset_generation"] = generation
 
 
 def clear_dataset_state(*, reset_page: bool = True) -> None:
@@ -89,7 +117,9 @@ def clear_dataset_state(*, reset_page: bool = True) -> None:
     st.session_state["load_error"] = None
     st.session_state["load_notice"] = None
     st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+    st.session_state["dataset_generation"] = int(st.session_state.get("dataset_generation", 0)) + 1
     reset_visualization_state()
+    reset_sql_state()
     st.session_state["viz_pending_reset"] = True
     if reset_page:
         st.session_state["current_page"] = "Overview"
@@ -146,7 +176,9 @@ def set_active_dataset(payload: DatasetPayload, *, notice: str | None = None) ->
     st.session_state["statistics"] = payload.statistics
     st.session_state["load_error"] = None
     st.session_state["load_notice"] = notice
+    st.session_state["dataset_generation"] = int(st.session_state.get("dataset_generation", 0)) + 1
     reset_visualization_state()
+    reset_sql_state()
     st.session_state["viz_pending_reset"] = True
 
 
