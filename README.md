@@ -1,6 +1,6 @@
 # AI Data Analyst
 
-A local-first Streamlit dashboard for exploring CSV datasets. The current release covers a validated CSV loader, a synthetic demo dataset, interactive Overview, Dataset Explorer, Data Quality, Statistics, and Visualizations pages, plus a DuckDB-backed read-only SQL engine and interactive SQL Workspace. AI/LLM features, Python execution, and custom tool orchestration are intentionally planned for later phases.
+A local-first Streamlit dashboard for exploring CSV datasets. The current release covers a validated CSV loader, a synthetic demo dataset, interactive Overview, Dataset Explorer, Data Quality, Statistics, and Visualizations pages, plus a DuckDB-backed read-only SQL engine and interactive SQL Workspace. Phase 1 adds a reusable, provider-independent LLM client with a Groq implementation. Agent orchestration, tool execution, Python execution, and Streamlit Ask AI integration are intentionally planned for later phases.
 
 ## What works today
 
@@ -24,7 +24,7 @@ A local-first Streamlit dashboard for exploring CSV datasets. The current releas
   - **Statistics:** descriptive statistics split by actual pandas dtypes into numerical, categorical (text/category/boolean), and datetime tables, with em dashes for unavailable values and clear empty-state messages.
   - **Visualizations:** interactive chart builder with chart types, explicit date conversion, filters, sorting, formatting, underlying data, analysis report, and CSV/HTML export. Charts can be built from either the **Original dataset** or the last successful **SQL query results** using the data source selector at the top of the page; each source keeps its own configuration, filters, and chart artifacts.
   - **SQL Workspace:** interactive read-only SQL editor against the active dataset (`dataset` table), schema explorer, schema-derived example queries, execution settings, results table with CSV download, **Visualize Results** action, structured errors, and session-only query history. Editor text (including unexecuted edits), last results, executed SQL, settings, and history survive in-session page navigation without auto-rerunning queries; clearing or replacing the dataset resets SQL state.
-  - No external APIs or LLMs are called; uploaded data stays in the local app session.
+  - The dashboard never calls external APIs or LLMs automatically; uploaded data stays in the local app session.
 
 - **DuckDB SQL engine** (`src/sql_engine.py`, `src/sql_engine_worker.py`)
   - Executes one read-only `SELECT` (including `WITH ... SELECT`) against a single registered Pandas DataFrame exposed as `dataset`.
@@ -77,7 +77,7 @@ The default local URL is <http://localhost:8501>. The server is configured as he
 /opt/anaconda3/bin/conda run -n ai-analyst python -m pytest -v
 ```
 
-The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, and Streamlit AppTest rendering/sample loading including the SQL Workspace and SQL result visualizations.
+The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, Streamlit AppTest rendering/sample loading including the SQL Workspace and SQL result visualizations, and the Phase 1 AI configuration and Groq client (mocked responses/exceptions, secret redaction, and network-free isolation).
 
 ## Sample dataset
 
@@ -192,6 +192,85 @@ When a query succeeds and returns at least one row and one column, **Visualize R
 - Truncated SQL results display the warning `This chart is based on a truncated SQL result and may not represent the complete query output.` in the UI, preparation report, figure metadata, and HTML export; the query is never automatically re-run with a higher row limit.
 - Plotting payloads convert `Decimal` and high-precision numeric values to 64-bit floats for Plotly with a precision warning; underlying data previews and CSV exports preserve the original raw values and dtype-faithful types (including `Decimal`, nullable integers, dates, booleans, and missing values).
 
+## AI client (Phase 1)
+
+A reusable, provider-independent chat completion client is available in `src/ai/`. It is independent of Streamlit and is not wired into the dashboard yet.
+
+| Module | Responsibility |
+| --- | --- |
+| `src/ai/client.py` | `LLMClient` protocol: a single `complete(LLMRequest) -> LLMResponse` method |
+| `src/ai/config.py` | `GroqConfig` and `load_groq_config()` for `GROQ_API_KEY` / `GROQ_MODEL` |
+| `src/ai/schemas.py` | Provider-independent `ChatMessage`, `ToolCall`, `ToolDefinition`, `LLMRequest`, `LLMResponse`, `TokenUsage` |
+| `src/ai/groq_client.py` | `GroqClient` backed by the official `groq` SDK |
+| `src/ai/exceptions.py` | Controlled `AIClientError` hierarchy and `redact_secrets()` |
+
+**Optional configuration.** Copy `.env.example` to `.env` and set `GROQ_API_KEY`, or export it in the environment. `GROQ_MODEL` defaults to `openai/gpt-oss-120b`. Environment variables take precedence over `.env`; no credentials are loaded at import time or when using the existing non-AI features. Missing credentials raise `AIConfigurationError` only when AI functionality is used.
+
+**Quota and privacy boundaries.** The SDK is created with `max_retries=0`, there are no automatic retry loops, `stream=False`, requests are bounded (`max_completion_tokens` defaults to 1,024, capped at 4,096; `timeout_seconds` defaults to 30s, capped at 120s), and `temperature` is only sent when explicitly provided. Tool definitions and tool calls are passed through without executing tools. The client never sends dataset contents, environment variables, filesystem data, or application secrets unless the caller explicitly puts them in `request.messages`. Provider exceptions are translated into controlled errors with user-facing messages that never include credentials or raw provider payloads.
+
+**Usage example (with fake credentials and a mocked SDK client; no API call):**
+
+```python
+from types import SimpleNamespace
+
+from src.ai import (
+    ChatMessage,
+    GroqClient,
+    GroqConfig,
+    LLMRequest,
+    ToolDefinition,
+)
+from groq.types.chat.chat_completion import ChatCompletion, Choice
+from groq.types.chat.chat_completion_message import ChatCompletionMessage
+from groq.types.completion_usage import CompletionUsage
+
+fake_response = ChatCompletion(
+    id="chatcmpl-fake",
+    choices=[
+        Choice(
+            finish_reason="stop",
+            index=0,
+            message=ChatCompletionMessage(role="assistant", content="Hello!"),
+        )
+    ],
+    created=0,
+    model="openai/gpt-oss-120b",
+    object="chat.completion",
+    usage=CompletionUsage(prompt_tokens=8, completion_tokens=2, total_tokens=10),
+)
+fake_sdk = SimpleNamespace(
+    chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kwargs: fake_response))
+)
+
+client = GroqClient(
+    GroqConfig(api_key="gsk_fake_credentials_only"), client=fake_sdk
+)
+response = client.complete(
+    LLMRequest(
+        messages=[
+            ChatMessage(role="system", content="You are a data analyst."),
+            ChatMessage(role="user", content="Say hello"),
+        ],
+        tools=[
+            ToolDefinition(
+                name="run_sql",
+                description="Run a read-only SELECT query",
+                parameters={"type": "object", "properties": {"sql": {"type": "string"}}},
+            )
+        ],
+        max_completion_tokens=256,
+        timeout_seconds=10.0,
+    )
+)
+print(response.content)                      # Hello!
+print(response.usage.total_tokens)           # 10
+print(response.model, response.finish_reason, response.duration_seconds)
+```
+
+With real credentials configured, omit `config` and `client` (`client = GroqClient()`); credentials are loaded lazily from environment variables or `.env`. Tool-call responses preserve `ToolCall.id`, `.name`, and raw JSON `.arguments`; `LLMResponse.content` may be `None` when the model returns only tool calls.
+
+**Error handling and token tracking.** All failures are raised as `AIClientError` subclasses with `code` attributes: `AIConfigurationError`, `AIAuthenticationError`, `AIRateLimitError`, `AITimeoutError`, `AIConnectionError`, `AIInvalidRequestError` (including invalid model), `AIProviderError`, and `AIMalformedResponseError`. Provider exceptions are never chained (`raise ... from None`), so credentials and response bodies cannot leak through tracebacks. `LLMResponse` reports provider token counts in `TokenUsage` (unavailable fields remain `None` rather than being invented), the response model, `finish_reason`, and measured request `duration_seconds` in wall-clock seconds.
+
 ## Project structure
 
 ```text
@@ -213,6 +292,13 @@ ai-data-analyst-agent/
 │   ├── data_loader.py             # CSV loading, validation, profiling
 │   ├── agent.py                   # Planned
 │   ├── python_engine.py           # Planned
+│   ├── ai/                        # Phase 1: provider-independent LLM client
+│   │   ├── __init__.py            # Public API re-exports
+│   │   ├── client.py              # LLMClient provider-independent protocol
+│   │   ├── config.py              # GroqConfig, load_groq_config (env + .env)
+│   │   ├── schemas.py             # Typed request/response/tool dataclasses
+│   │   ├── groq_client.py         # Groq SDK implementation
+│   │   └── exceptions.py          # Controlled errors and secret redaction
 │   ├── sql_engine.py              # Read-only DuckDB SQL API, validation, schemas
 │   ├── sql_engine_worker.py       # Isolated worker entrypoint
 │   ├── tools.py                   # Planned
@@ -244,7 +330,10 @@ ai-data-analyst-agent/
     ├── test_visualization_charts.py
     ├── test_sql_engine.py
     ├── test_sql_workspace.py
-    └── test_sql_visualizations.py
+    ├── test_sql_visualizations.py
+    ├── conftest.py                # Shared isolated AI test fixture
+    ├── test_ai_config.py
+    └── test_ai_groq_client.py
 ```
 
 ## Roadmap
@@ -257,6 +346,7 @@ ai-data-analyst-agent/
 - [x] Read-only DuckDB SQL engine with worker isolation, timeouts, and resource limits
 - [x] SQL Workspace page with schema explorer, dynamic examples, results, errors, and query history
 - [x] Visualize SQL query results in the Chart Builder without re-running queries
+- [x] Phase 1: provider-independent LLM client with Groq implementation
 - [ ] Python analysis execution
 - [ ] Agent orchestration and tool selection
 - [ ] Ask AI natural-language analysis (no external services connected yet)
@@ -265,7 +355,7 @@ ai-data-analyst-agent/
 ## Current limitations
 
 - CSV row validation scans rows incrementally but still reads the source into memory as text; it is not a fully streaming loader.
-- The Ask AI page is an explicit placeholder; no AI/LLM or external API integration is implemented.
+- The Ask AI page remains an explicit placeholder. The Phase 1 AI client is available as a Python API only; there is no Streamlit integration, agent orchestration, tool execution, conversation memory, or automatic dataset sending yet.
 - The SQL engine is read-only (`SELECT` / `WITH ... SELECT` against `dataset`), runs in a local worker process for controlled development, and is not a full OS-level sandbox for untrusted or multi-tenant use.
 - Visualizing SQL results reuses the last successful query result in session memory; truncated results are not automatically re-run with a higher limit. Plotly payloads convert `Decimal`/high-precision values to 64-bit floats (with a warning), while the underlying data view and CSV export keep raw values.
 - Query history is kept in session memory only (last 20 executions) and is not written to disk.
