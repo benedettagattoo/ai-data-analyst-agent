@@ -31,6 +31,13 @@ from src.ui.state import (
     has_dataset,
     reset_sql_state,
 )
+from src.ui.viz_sources import (
+    activate_sql_source,
+    invalidate_sql_viz,
+    is_visualizable_sql_result,
+    register_sql_result,
+    sync_viz_sources,
+)
 from src.ui.theme import escape_text, icon
 
 EXAMPLE_PLACEHOLDER = SQL_EXAMPLE_PLACEHOLDER
@@ -386,6 +393,12 @@ def _reset_editor_to_default() -> None:
 
 def _clear_results() -> None:
     st.session_state["sql_result"] = None
+    invalidate_sql_viz()
+
+
+def _visualize_results() -> None:
+    """Open Visualizations with the current SQL result as the active source."""
+    activate_sql_source()
 
 
 def _clear_history() -> None:
@@ -512,7 +525,7 @@ def _render_results(result: SqlQueryResult) -> None:
         )
 
         csv_bytes = frame.to_csv(index=False).encode("utf-8")
-        download_col, clear_col = st.columns(2)
+        download_col, visualize_col, clear_col = st.columns([1, 1.3, 1])
         with download_col:
             st.download_button(
                 "Download CSV",
@@ -520,6 +533,15 @@ def _render_results(result: SqlQueryResult) -> None:
                 file_name="sql_query_result.csv",
                 mime="text/csv",
                 width="stretch",
+            )
+        with visualize_col:
+            st.button(
+                "Visualize Results",
+                type="primary",
+                width="stretch",
+                disabled=not is_visualizable_sql_result(result),
+                on_click=_visualize_results,
+                help="Open the Visualizations page using these SQL query results.",
             )
         with clear_col:
             st.button("Clear Results", width="stretch", on_click=_clear_results)
@@ -567,6 +589,7 @@ def render() -> None:
         "Write read-only analytical SQL against the active dataset and inspect the results.",
     )
     _sync_sql_state()
+    sync_viz_sources()
 
     if not has_dataset():
         st.info("Load a dataset from the Overview page to run SQL queries.")
@@ -661,6 +684,7 @@ def render() -> None:
             history = []
         st.session_state["sql_history"] = [build_history_entry(result), *history][:SQL_HISTORY_LIMIT]
         st.session_state["sql_history_choice"] = 0
+        register_sql_result(result)
 
     sql_result = st.session_state.get("sql_result")
     if sql_result is not None:
@@ -668,3 +692,4 @@ def render() -> None:
 
     st.write("")
     _render_history()
+    sync_viz_sources()

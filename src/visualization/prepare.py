@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pandas.api.types import (
+    is_bool_dtype,
     is_categorical_dtype,
     is_datetime64_any_dtype,
     is_numeric_dtype,
@@ -38,6 +39,11 @@ PERIOD_ALIASES = {
     "quarter": "Q",
     "year": "Y",
 }
+
+TRUNCATED_SOURCE_WARNING = (
+    "This chart is based on a truncated SQL result and may not represent "
+    "the complete query output."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +76,9 @@ class PreparationReport:
             otherwise ``computed``.
         duplicate_notice: Ready-to-display informational notice when duplicates
             are present. This is not an exclusion warning.
+        source_name: Optional name of the active chart source.
+        source_truncated: True when the source was truncated by a row limit.
+        source_row_limit: Row limit applied to a truncated source, if known.
         warnings: Human-readable notes about transformations and limitations.
     """
 
@@ -89,6 +98,9 @@ class PreparationReport:
     remaining_duplicate_rows: int | None = None
     duplicate_count_source: str | None = None
     duplicate_notice: str | None = None
+    source_name: str | None = None
+    source_truncated: bool = False
+    source_row_limit: int | None = None
     warnings: tuple[str, ...] = ()
 
 
@@ -263,9 +275,12 @@ def _sort_frame(
     value_column: str,
     color_column: str | None,
     sort: str,
+    preserve_order_when_none: bool = False,
 ) -> pd.DataFrame:
     """Sort chart data deterministically using the shared sort vocabulary."""
     if df.empty:
+        return df.reset_index(drop=True)
+    if sort == "none" and preserve_order_when_none:
         return df.reset_index(drop=True)
 
     tie_columns: list[tuple[str, bool]] = []
@@ -342,6 +357,97 @@ def _apply_top_n(
     context.categories_excluded = len(ranked) - len(selected)
     keep = _isin_include_na(data[spec.x], selected)
     return data.loc[keep].copy(deep=True)
+
+
+def _warn_plot_precision(series: pd.Series, context: _Context) -> None:
+    """Document float64 plotting limitations without converting stored values."""
+    from decimal import Decimal
+
+    non_null = series.dropna()
+    if non_null.empty:
+        return
+    has_decimal = non_null.map(lambda value: isinstance(value, Decimal)).any()
+    large_int = False
+    if is_numeric_dtype(series.dtype) and not is_bool_dtype(series.dtype):
+        try:
+            numeric = pd.to_numeric(non_null, errors="coerce").to_numpy(dtype="float64", na_value=np.nan)
+            large_int = bool(np.nanmax(np.abs(numeric)) > 2**53)
+        except (TypeError, ValueError, OverflowError):
+            large_int = False
+    if not (has_decimal or large_int):
+        return
+    _add_warning_once(
+        context.warnings,
+        (
+            "Plotly renders numeric values as 64-bit floats; high-precision Decimal "
+            "or very large integer values may be rounded in the chart. The prepared "
+            "data and CSV exports preserve the original source values."
+        ),
+    )
+
+
+def _prepare_raw_metric(
+    working: pd.DataFrame,
+    spec: ChartSpec,
+    context: _Context,
+    *,
+    is_donut: bool,
+) -> tuple[pd.DataFrame, int, pd.DataFrame]:
+    """Plot existing numeric values directly, without grouping or aggregation.
+
+    The original row order is preserved when ``sort='none'``. Original column
+    dtypes and values (including Decimal and nullable integers) are kept in the
+    prepared data; any float conversion for Plotly happens only in the renderer.
+    """
+    if spec.y is None:
+        raise ValueError("Raw value mode requires a numeric 'y' column.")
+    frame = working
+    group_columns = [spec.x] if spec.x else []
+    color_column = spec.color if spec.color and not is_donut else None
+    if color_column:
+        group_columns.append(color_column)
+
+    missing_group_rows = int(frame[group_columns].isna().any(axis=1).sum()) if group_columns else 0
+    if not spec.include_missing_groups and missing_group_rows:
+        frame = frame.loc[~frame[group_columns].isna().any(axis=1)].copy(deep=True)
+        context.add_missing("grouping", missing_group_rows)
+    elif missing_group_rows:
+        context.warnings.append(
+            f"Retained {missing_group_rows} row(s) with missing grouping values as their own group."
+        )
+
+    rows_used = len(frame)
+    metric_missing = int(frame[spec.y].isna().sum())
+    if metric_missing:
+        _add_warning_once(
+            context.warnings,
+            (
+                f"Metric column '{spec.y}' has {metric_missing} missing value(s); "
+                "missing values are not replaced with zero."
+            ),
+        )
+    _warn_plot_precision(frame[spec.y], context)
+
+    columns = list(dict.fromkeys([
+        column for column in (spec.x, spec.y, color_column) if column
+    ]))
+    data = frame[columns].copy(deep=True)
+    data[VALUE_COLUMN] = frame[spec.y].copy(deep=True)
+    if is_donut:
+        _validate_donut_values(data, spec, context)
+
+    if spec.sort != "none":
+        data = _sort_frame(
+            data,
+            x_column=spec.x or "",
+            value_column=VALUE_COLUMN,
+            color_column=color_column,
+            sort=spec.sort,
+            preserve_order_when_none=True,
+        )
+    else:
+        data = data.reset_index(drop=True)
+    return data, rows_used, data
 
 
 def _prepare_aggregated(
@@ -698,6 +804,20 @@ def prepare_chart_data(
         spec_obj = ChartSpec.from_dict(spec)
 
     warnings = [issue.message for issue in validation.warnings]
+    source_name: str | None = None
+    source_truncated = False
+    source_row_limit: int | None = None
+    if isinstance(dataset_metadata, dict):
+        raw_name = dataset_metadata.get("source_name")
+        if isinstance(raw_name, str) and raw_name:
+            source_name = raw_name
+        source_truncated = dataset_metadata.get("source_truncated") is True
+        raw_limit = dataset_metadata.get("source_row_limit")
+        if isinstance(raw_limit, (int, np.integer)) and not isinstance(raw_limit, bool):
+            source_row_limit = int(raw_limit)
+    if source_truncated:
+        _add_warning_once(warnings, TRUNCATED_SOURCE_WARNING)
+
     spec_obj = _apply_defaults(spec_obj, existing_warnings=warnings)
     if spec_obj.time_grain is not None and spec_obj.sort not in {"x_asc", "none"}:
         _add_warning_once(
@@ -726,14 +846,30 @@ def prepare_chart_data(
         context.warnings.append("No rows remain after filters; chart data is empty.")
 
     if spec_obj.chart_type in {"bar", "donut"}:
-        data, rows_used, _ = _prepare_aggregated(
-            working,
-            spec_obj,
-            context,
-            is_donut=spec_obj.chart_type == "donut",
-        )
+        if spec_obj.aggregation == "none":
+            data, rows_used, _ = _prepare_raw_metric(
+                working,
+                spec_obj,
+                context,
+                is_donut=spec_obj.chart_type == "donut",
+            )
+        else:
+            data, rows_used, _ = _prepare_aggregated(
+                working,
+                spec_obj,
+                context,
+                is_donut=spec_obj.chart_type == "donut",
+            )
     elif spec_obj.chart_type == "line":
-        data, rows_used = _prepare_line(working, spec_obj, context)
+        if spec_obj.aggregation == "none":
+            data, rows_used, _ = _prepare_raw_metric(
+                working,
+                spec_obj,
+                context,
+                is_donut=False,
+            )
+        else:
+            data, rows_used = _prepare_line(working, spec_obj, context)
     elif spec_obj.chart_type in {"histogram", "scatter", "box"}:
         data, rows_used = _prepare_raw_plot(working, spec_obj, context)
     elif spec_obj.chart_type == "correlation_heatmap":
@@ -762,6 +898,9 @@ def prepare_chart_data(
         remaining_duplicate_rows=remaining_duplicates,
         duplicate_count_source=duplicate_source,
         duplicate_notice=duplicate_notice,
+        source_name=source_name,
+        source_truncated=source_truncated,
+        source_row_limit=source_row_limit,
         warnings=tuple(report_warnings),
     )
 

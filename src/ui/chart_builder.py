@@ -21,6 +21,7 @@ from pandas.api.types import (
 )
 
 from src.visualization import ChartSpec, FilterSpec, histogram_bins
+from src.visualization.dtypes import is_decimal_series
 
 CHART_TYPE_OPTIONS: tuple[tuple[str, str], ...] = (
     ("bar", "Bar Chart"),
@@ -54,6 +55,7 @@ AGGREGATION_LABELS: dict[str, str] = {
     "min": "Minimum",
     "max": "Maximum",
     "nunique": "Distinct count",
+    "none": "None (raw values)",
 }
 
 SORT_LABELS: dict[str, str] = {
@@ -117,6 +119,10 @@ def _dtype_from_metadata(name: str, dtype_map: dict[str, Any]) -> Any:
 
 
 def is_numeric_column(series: pd.Series, *, dtype_hint: Any = None) -> bool:
+    # DuckDB DECIMAL columns are object series of Decimal values. Metadata
+    # reports dtype 'object', so inspect the series before falling back to hints.
+    if is_decimal_series(series):
+        return True
     dtype = dtype_hint if dtype_hint is not None else series.dtype
     try:
         parsed = pandas_dtype(dtype) if not hasattr(dtype, "kind") else dtype
@@ -136,6 +142,8 @@ def is_datetime_column(series: pd.Series, *, dtype_hint: Any = None) -> bool:
 
 def is_categorical_column(series: pd.Series, *, dtype_hint: Any = None) -> bool:
     dtype = dtype_hint if dtype_hint is not None else series.dtype
+    if is_decimal_series(series):
+        return False
     try:
         parsed = pandas_dtype(dtype) if not hasattr(dtype, "kind") else dtype
     except (TypeError, ValueError):
@@ -207,10 +215,21 @@ def default_datetime_column(datetime_columns: list[str]) -> str | None:
     return datetime_columns[0] if datetime_columns else None
 
 
-def available_aggregations(*, numeric_metric_available: bool) -> list[str]:
-    """Aggregations compatible with the current metric selection."""
+def available_aggregations(
+    *,
+    numeric_metric_available: bool,
+    include_none: bool = False,
+) -> list[str]:
+    """Aggregations compatible with the current metric selection.
+
+    ``include_none`` adds the explicit non-aggregated raw-value plotting mode
+    used for already aggregated SQL results.
+    """
     if numeric_metric_available:
-        return ["sum", "mean", "median", "count_rows", "count_non_null", "min", "max", "nunique"]
+        options = ["sum", "mean", "median", "count_rows", "count_non_null", "min", "max", "nunique"]
+        if include_none:
+            options.append("none")
+        return options
     return ["count_rows", "count_non_null", "nunique"]
 
 
@@ -373,7 +392,12 @@ def export_csv_bytes(df: pd.DataFrame) -> bytes:
 
 
 def export_html_bytes(fig, *, title: str) -> bytes:
-    """Create a standalone offline HTML chart export."""
+    """Create a standalone offline HTML chart export.
+
+    Preparation warnings (including truncated source warnings) are rendered as a
+    visible banner as well as being present in the figure metadata, so exported
+    charts remain self-contained and transparent.
+    """
     html = fig.to_html(
         include_plotlyjs=True,
         full_html=True,
@@ -383,6 +407,21 @@ def export_html_bytes(fig, *, title: str) -> bytes:
     safe_title = (title or "chart").replace("<", "").replace(">", "")
     if "<title>" not in html.lower():
         html = html.replace("<head>", f"<head><title>{safe_title}</title>", 1)
+
+    meta = getattr(getattr(fig, "layout", None), "meta", None) or {}
+    warnings = meta.get("warnings") or []
+    if warnings:
+        import html as html_lib
+
+        items = "".join(f"<li>{html_lib.escape(str(item))}</li>" for item in warnings)
+        banner = (
+            '<div style="max-width:960px;margin:16px auto;padding:12px 18px;'
+            'background:#FFFBEB;border:1px solid #F59E0B;border-radius:8px;'
+            'color:#92400E;font-family:Inter,Arial,sans-serif;font-size:13px;">'
+            "<strong>Chart preparation warnings</strong>"
+            f"<ul style=\"margin:6px 0 0;padding-left:20px;\">{items}</ul></div>"
+        )
+        html = html.replace("<body>", f"<body>{banner}", 1)
     return html.encode("utf-8")
 
 

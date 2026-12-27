@@ -1,4 +1,4 @@
-"""Interactive chart builder page."""
+"""Interactive chart builder page for the original dataset or SQL results."""
 
 from __future__ import annotations
 
@@ -35,54 +35,74 @@ from src.ui.chart_builder import (
     underlying_data_for_display,
     validate_chart_spec_dict,
 )
+from src.ui.components import format_integer
 from src.ui.layout import render_page_header
 from src.ui.state import has_dataset
-from src.visualization import build_chart
+from src.ui.theme import escape_text
+from src.ui.viz_sources import (
+    ORIGINAL_SOURCE,
+    SQL_SOURCE,
+    SQL_SOURCE_UNAVAILABLE_CAPTION,
+    active_viz_source,
+    available_viz_sources,
+    select_viz_source_from_widget,
+    source_info,
+    sync_viz_sources,
+    viz_get,
+    viz_set,
+)
+from src.visualization import TRUNCATED_SOURCE_WARNING, build_chart
 
 NONE_LABEL = "(None)"
 ALL_COLUMNS_LABEL = "(All numeric columns)"
 
 
 def _nonce() -> int:
-    return int(st.session_state.get("viz_widget_nonce", 0))
+    return int(viz_get("widget_nonce", 0))
 
 
 def _key(name: str) -> str:
-    return f"viz_{_nonce()}_{name}"
+    source_code = "sql" if active_viz_source() == SQL_SOURCE else "original"
+    return f"viz_{source_code}_{_nonce()}_{name}"
 
 
 def _go_overview() -> None:
     st.session_state["current_page"] = "Overview"
 
 
+def _clear_source_notice() -> None:
+    select_viz_source_from_widget()
+
+
 def _reset_builder_config() -> None:
-    """Reset configuration widgets but keep the last rendered chart."""
-    st.session_state["viz_filters"] = []
-    st.session_state["viz_filter_id"] = 0
-    st.session_state["viz_widget_nonce"] = _nonce() + 1
+    """Reset configuration widgets for the active source but keep its last chart."""
+    viz_set("filters", [])
+    viz_set("filter_id", 0)
+    viz_set("widget_nonce", _nonce() + 1)
     st.session_state["viz_pending_reset"] = False
-    st.session_state["viz_last_error"] = None
+    viz_set("last_error", None)
 
 
 def _new_filter() -> dict[str, Any]:
-    next_id = int(st.session_state.get("viz_filter_id", 0)) + 1
-    st.session_state["viz_filter_id"] = next_id
+    next_id = int(viz_get("filter_id", 0)) + 1
+    viz_set("filter_id", next_id)
     return {"id": next_id, "kind": "category_include"}
 
 
 def _ensure_filter_state() -> None:
-    if "viz_filters" not in st.session_state or not isinstance(st.session_state["viz_filters"], list):
-        st.session_state["viz_filters"] = []
+    filters = viz_get("filters")
+    if not isinstance(filters, list):
+        viz_set("filters", [])
 
 
 def _add_filter() -> None:
     _ensure_filter_state()
-    st.session_state["viz_filters"].append(_new_filter())
+    viz_get("filters").append(_new_filter())
 
 
 def _clear_filters() -> None:
-    st.session_state["viz_filters"] = []
-    st.session_state["viz_filter_id"] = 0
+    viz_set("filters", [])
+    viz_set("filter_id", 0)
 
 
 def _option_select(
@@ -172,12 +192,13 @@ def _render_filters(
 ) -> tuple[list[dict[str, Any]], bool, str | None]:
     """Render filter widgets and return (filter specs, convert_dates, date_policy)."""
     _ensure_filter_state()
+    filters = viz_get("filters", [])
     groups = get_column_groups(df, metadata)
     filter_specs: list[dict[str, Any]] = []
     convert_dates = False
     date_policy = "coerce_drop"
 
-    with st.expander("Filters", expanded=bool(st.session_state["viz_filters"])):
+    with st.expander("Filters", expanded=bool(filters)):
         st.caption(
             "Filters are combined with AND logic and applied before aggregation. Duplicate rows are never removed automatically."
         )
@@ -190,13 +211,13 @@ def _render_filters(
             if st.button(
                 "Clear filters",
                 key=_key("clear_filters"),
-                disabled=not st.session_state["viz_filters"],
+                disabled=not filters,
             ):
                 _clear_filters()
                 st.rerun()
 
         remaining: list[dict[str, Any]] = []
-        for index, item in enumerate(st.session_state["viz_filters"]):
+        for index, item in enumerate(filters):
             fid = item.get("id", index)
             kind = item.get("kind", "category_include")
             st.markdown(f"**Filter {index + 1}**")
@@ -289,7 +310,7 @@ def _render_filters(
                     filter_specs.append(spec)
             st.divider()
 
-        st.session_state["viz_filters"] = remaining
+        viz_set("filters", remaining)
 
         if convert_dates:
             date_policy = st.selectbox(
@@ -303,11 +324,16 @@ def _render_filters(
     return filter_specs, convert_dates, date_policy
 
 
-def _build_config_ui(df: pd.DataFrame, metadata: dict[str, Any] | None) -> dict[str, Any]:
+def _build_config_ui(
+    df: pd.DataFrame,
+    metadata: dict[str, Any] | None,
+    *,
+    is_sql_source: bool,
+) -> dict[str, Any]:
     groups = get_column_groups(df, metadata)
     chart_type_labels = [label for _, label in CHART_TYPE_OPTIONS]
     label_to_value = {label: value for value, label in CHART_TYPE_OPTIONS}
-    current_type = st.session_state.get("viz_chart_type", "bar")
+    current_type = viz_get("chart_type", "bar")
     current_label = CHART_TYPE_LABELS.get(current_type, "Bar Chart")
     selected_label = st.selectbox(
         "Chart type",
@@ -316,7 +342,7 @@ def _build_config_ui(df: pd.DataFrame, metadata: dict[str, Any] | None) -> dict[
         key=_key("chart_type"),
     )
     chart_type = label_to_value[selected_label]
-    st.session_state["viz_chart_type"] = chart_type
+    viz_set("chart_type", chart_type)
     st.caption(CHART_TYPE_DESCRIPTIONS[chart_type])
 
     title = st.text_input(
@@ -339,15 +365,25 @@ def _build_config_ui(df: pd.DataFrame, metadata: dict[str, Any] | None) -> dict[
     numeric_default = default_numeric_metric(groups.numeric, df)
     category_default = default_category_column(groups.categorical)
     datetime_default = default_datetime_column(groups.datetime)
+    # Already-aggregated SQL results must be plotted as-is by default; never
+    # silently sum or average their metrics.
+    raw_default = is_sql_source
+    sort_default = "none" if is_sql_source else None
 
     if chart_type == "bar":
         config["x"] = _option_select("X-axis (category)", groups.categorical or groups.all, key=_key("bar_x"), default=category_default)
-        aggs = available_aggregations(numeric_metric_available=bool(groups.numeric))
+        aggs = available_aggregations(
+            numeric_metric_available=bool(groups.numeric),
+            include_none=raw_default,
+        )
+        default_agg = "none" if raw_default and "none" in aggs else (
+            "sum" if "sum" in aggs and numeric_default else aggs[0]
+        )
         config["aggregation"] = _option_select(
             "Aggregation",
             aggs,
             key=_key("bar_agg"),
-            default="sum" if "sum" in aggs and numeric_default else aggs[0],
+            default=default_agg,
             format_func=lambda v: AGGREGATION_LABELS.get(v, v),
         )
         if chart_uses_metric("bar", config["aggregation"]):
@@ -355,22 +391,32 @@ def _build_config_ui(df: pd.DataFrame, metadata: dict[str, Any] | None) -> dict[
         else:
             st.caption("Count rows does not require a numeric Y-axis.")
         config["color"] = _optional_select("Color/group (optional)", [c for c in groups.categorical if c != config.get("x")], key=_key("bar_color"))
-        config["sort"] = _option_select("Sorting", list(SORT_LABELS.keys()), key=_key("bar_sort"), default="y_desc", format_func=lambda v: SORT_LABELS[v])
-        top_n = st.number_input("Top N categories (optional)", min_value=0, max_value=500, value=0, step=1, key=_key("bar_top_n"), help="0 means show all categories. Top N is applied before aggregation.")
-        config["top_n"] = int(top_n) or None
+        config["sort"] = _option_select("Sorting", list(SORT_LABELS.keys()), key=_key("bar_sort"), default=sort_default or "y_desc", format_func=lambda v: SORT_LABELS[v])
+        if config["aggregation"] == "none":
+            config["top_n"] = None
+            st.caption("Top N is available with an aggregation; raw values keep the source row order unless sorting is selected.")
+        else:
+            top_n = st.number_input("Top N categories (optional)", min_value=0, max_value=500, value=0, step=1, key=_key("bar_top_n"), help="0 means show all categories. Top N is applied before aggregation.")
+            config["top_n"] = int(top_n) or None
         config["value_format"] = _render_format_controls(label="Value", key_prefix="bar_value")
 
     elif chart_type == "line":
         x_options = groups.datetime + [c for c in groups.all if c not in groups.datetime]
         config["x"] = _option_select("X-axis", x_options or groups.all, key=_key("line_x"), default=datetime_default or category_default)
-        aggs = available_aggregations(numeric_metric_available=bool(groups.numeric))
-        config["aggregation"] = _option_select("Aggregation", aggs, key=_key("line_agg"), default="sum" if numeric_default else "count_rows", format_func=lambda v: AGGREGATION_LABELS.get(v, v))
+        aggs = available_aggregations(
+            numeric_metric_available=bool(groups.numeric),
+            include_none=raw_default,
+        )
+        default_agg = "none" if raw_default and "none" in aggs else (
+            "sum" if numeric_default else "count_rows"
+        )
+        config["aggregation"] = _option_select("Aggregation", aggs, key=_key("line_agg"), default=default_agg, format_func=lambda v: AGGREGATION_LABELS.get(v, v))
         if chart_uses_metric("line", config["aggregation"]):
             config["y"] = _option_select("Y-axis (numeric metric)", groups.numeric, key=_key("line_y"), default=numeric_default)
         else:
             st.caption("Count rows does not require a numeric Y-axis.")
         config["color"] = _optional_select("Color/group (optional)", [c for c in groups.categorical if c != config.get("x")], key=_key("line_color"))
-        config["sort"] = _option_select("Sorting", list(SORT_LABELS.keys()), key=_key("line_sort"), default="x_asc", format_func=lambda v: SORT_LABELS[v])
+        config["sort"] = _option_select("Sorting", list(SORT_LABELS.keys()), key=_key("line_sort"), default=sort_default or "x_asc", format_func=lambda v: SORT_LABELS[v])
         config["value_format"] = _render_format_controls(label="Value", key_prefix="line_value")
         st.markdown("**Date handling**")
         config["convert_dates"] = st.checkbox(
@@ -388,16 +434,20 @@ def _build_config_ui(df: pd.DataFrame, metadata: dict[str, Any] | None) -> dict[
                 default="coerce_drop",
                 format_func=lambda v: DATE_POLICY_LABELS[v],
             )
-            grain_options = [NONE_LABEL] + list(TIME_GRAIN_LABELS.keys())
-            grain_sel = st.selectbox(
-                "Time aggregation frequency (optional)",
-                options=grain_options,
-                index=0,
-                key=_key("line_time_grain"),
-                format_func=lambda v: "(None)" if v == NONE_LABEL else TIME_GRAIN_LABELS[v],
-                help="Groups dates by period and aggregates the selected metric.",
-            )
-            config["time_grain"] = None if grain_sel == NONE_LABEL else grain_sel
+            if config["aggregation"] == "none":
+                config["time_grain"] = None
+                st.caption("Time aggregation frequency requires an aggregation and is disabled for raw values.")
+            else:
+                grain_options = [NONE_LABEL] + list(TIME_GRAIN_LABELS.keys())
+                grain_sel = st.selectbox(
+                    "Time aggregation frequency (optional)",
+                    options=grain_options,
+                    index=0,
+                    key=_key("line_time_grain"),
+                    format_func=lambda v: "(None)" if v == NONE_LABEL else TIME_GRAIN_LABELS[v],
+                    help="Groups dates by period and aggregates the selected metric.",
+                )
+                config["time_grain"] = None if grain_sel == NONE_LABEL else grain_sel
 
     elif chart_type == "histogram":
         config["x"] = _option_select("Numeric column", groups.numeric, key=_key("hist_x"), default=numeric_default)
@@ -439,26 +489,39 @@ def _build_config_ui(df: pd.DataFrame, metadata: dict[str, Any] | None) -> dict[
 
     elif chart_type == "donut":
         config["x"] = _option_select("Category", groups.categorical or groups.all, key=_key("donut_x"), default=category_default)
-        aggs = available_aggregations(numeric_metric_available=bool(groups.numeric))
-        config["aggregation"] = _option_select("Aggregation", aggs, key=_key("donut_agg"), default="sum" if numeric_default else "count_rows", format_func=lambda v: AGGREGATION_LABELS.get(v, v))
+        aggs = available_aggregations(
+            numeric_metric_available=bool(groups.numeric),
+            include_none=raw_default,
+        )
+        default_agg = "none" if raw_default and "none" in aggs else (
+            "sum" if numeric_default else "count_rows"
+        )
+        config["aggregation"] = _option_select("Aggregation", aggs, key=_key("donut_agg"), default=default_agg, format_func=lambda v: AGGREGATION_LABELS.get(v, v))
         if chart_uses_metric("donut", config["aggregation"]):
             config["y"] = _option_select("Value column", groups.numeric, key=_key("donut_y"), default=numeric_default)
-        config["sort"] = _option_select("Sorting", list(SORT_LABELS.keys()), key=_key("donut_sort"), default="y_desc", format_func=lambda v: SORT_LABELS[v])
-        top_n = st.number_input("Top N slices (optional)", min_value=0, max_value=50, value=0, step=1, key=_key("donut_top_n"), help="0 means show all slices.")
-        config["top_n"] = int(top_n) or None
+        config["sort"] = _option_select("Sorting", list(SORT_LABELS.keys()), key=_key("donut_sort"), default=sort_default or "y_desc", format_func=lambda v: SORT_LABELS[v])
+        if config["aggregation"] == "none":
+            config["top_n"] = None
+            st.caption("Top N is available with an aggregation; raw values keep the source row order unless sorting is selected.")
+        else:
+            top_n = st.number_input("Top N slices (optional)", min_value=0, max_value=50, value=0, step=1, key=_key("donut_top_n"), help="0 means show all slices.")
+            config["top_n"] = int(top_n) or None
         config["value_format"] = _render_format_controls(label="Value", key_prefix="donut_value")
 
-    # Friendly time grain labels where exposed as raw select above? (line uses optional_select raw values)
-    # Fix line time grain display by patching if needed below in UI; easier to handle here.
     return config
 
 
-def _render_preview(config: dict[str, Any], df: pd.DataFrame, metadata: dict[str, Any] | None) -> None:
+def _render_preview(
+    config: dict[str, Any],
+    df: pd.DataFrame,
+    metadata: dict[str, Any] | None,
+    source_name: str,
+) -> None:
     spec = build_chart_spec(config)
     validation = validate_chart_spec_dict(spec, df)
     signature = spec_signature(spec)
-    previous_signature = st.session_state.get("viz_spec_signature")
-    has_chart = st.session_state.get("viz_last_figure") is not None
+    previous_signature = viz_get("spec_signature")
+    has_chart = viz_get("last_figure") is not None
     is_stale = has_chart and previous_signature is not None and previous_signature != signature
 
     header_cols = st.columns([4, 1.2, 1.2])
@@ -481,47 +544,47 @@ def _render_preview(config: dict[str, Any], df: pd.DataFrame, metadata: dict[str
     if generate:
         if not validation.ok:
             messages = "; ".join(issue.message for issue in validation.errors)
-            st.session_state["viz_last_error"] = messages
-            st.session_state["viz_last_empty"] = False
+            viz_set("last_error", messages)
+            viz_set("last_empty", False)
         else:
             try:
                 figure, prepared = build_chart(df, spec, dataset_metadata=metadata)
-                st.session_state["viz_last_figure"] = figure
-                st.session_state["viz_last_prepared"] = prepared
-                st.session_state["viz_last_spec"] = prepared.applied_spec.to_dict()
-                st.session_state["viz_spec_signature"] = spec_signature(prepared.applied_spec.to_dict())
-                st.session_state["viz_last_error"] = None
-                st.session_state["viz_last_empty"] = False
+                viz_set("last_figure", figure)
+                viz_set("last_prepared", prepared)
+                viz_set("last_spec", prepared.applied_spec.to_dict())
+                viz_set("spec_signature", spec_signature(prepared.applied_spec.to_dict()))
+                viz_set("last_error", None)
+                viz_set("last_empty", False)
             except ValueError as error:
                 message = str(error)
                 if "empty" in message.lower() or "nothing to" in message.lower():
-                    st.session_state["viz_last_figure"] = None
-                    st.session_state["viz_last_prepared"] = None
-                    st.session_state["viz_last_spec"] = spec
-                    st.session_state["viz_spec_signature"] = signature
-                    st.session_state["viz_last_error"] = message
-                    st.session_state["viz_last_empty"] = True
+                    viz_set("last_figure", None)
+                    viz_set("last_prepared", None)
+                    viz_set("last_spec", spec)
+                    viz_set("spec_signature", signature)
+                    viz_set("last_error", message)
+                    viz_set("last_empty", True)
                 else:
-                    st.session_state["viz_last_error"] = message
-                    st.session_state["viz_last_empty"] = False
+                    viz_set("last_error", message)
+                    viz_set("last_empty", False)
             except Exception as error:  # noqa: BLE001 - UI should stay friendly.
-                st.session_state["viz_last_error"] = f"Unable to generate chart: {error}"
-                st.session_state["viz_last_empty"] = False
+                viz_set("last_error", f"Unable to generate chart: {error}")
+                viz_set("last_empty", False)
 
     if not validation.ok:
         with st.container(border=True):
-            st.error("The current configuration is not valid for the active dataset.")
+            st.error(f"The current configuration is not valid for {source_name}.")
             for issue in validation.errors:
                 st.write(f"- {issue.message}")
 
-    error = st.session_state.get("viz_last_error")
-    if error and not st.session_state.get("viz_last_empty"):
+    error = viz_get("last_error")
+    if error and not viz_get("last_empty"):
         st.error(error)
 
-    figure = st.session_state.get("viz_last_figure")
+    figure = viz_get("last_figure")
     if figure is None:
         with st.container(border=True):
-            if st.session_state.get("viz_last_empty"):
+            if viz_get("last_empty"):
                 st.info("No chart data available for the current configuration.")
                 st.caption(error or "Try adjusting filters, columns, or aggregation settings.")
             else:
@@ -543,10 +606,10 @@ def _render_preview(config: dict[str, Any], df: pd.DataFrame, metadata: dict[str
     )
 
 
-def _render_outputs() -> None:
-    prepared = st.session_state.get("viz_last_prepared")
-    figure = st.session_state.get("viz_last_figure")
-    spec_dict = st.session_state.get("viz_last_spec")
+def _render_outputs(source_name: str) -> None:
+    prepared = viz_get("last_prepared")
+    figure = viz_get("last_figure")
+    spec_dict = viz_get("last_spec")
     if prepared is None or figure is None or spec_dict is None:
         return
 
@@ -562,6 +625,9 @@ def _render_outputs() -> None:
 
     with report_tab:
         report = prepared.report
+        st.markdown(f"**Source:** {escape_text(source_name)}")
+        if report.source_truncated:
+            st.markdown("**Source truncation:** Yes")
         for label, value in build_report_items(report):
             st.markdown(f"**{label}:** {value}")
         if report.warnings:
@@ -603,12 +669,56 @@ def _render_outputs() -> None:
         st.caption("The HTML export is standalone (includes Plotly JS) and matches the currently displayed chart. PNG download is also available from the chart toolbar.")
 
 
+def _render_source_selector(info: dict[str, Any]) -> str:
+    """Render the data source selector and source identity at the top of the page."""
+    sources = available_viz_sources()
+    # Keep the widget key separate from the persisted viz_source state so
+    # Streamlit widget cleanup on navigation never resets the active source.
+    widget_key = "viz_source_select"
+    st.session_state[widget_key] = info["source"] if info["source"] in sources else sources[0]
+    with st.container(border=True):
+        st.markdown("#### Data source")
+        source = st.selectbox(
+            "Data source",
+            options=sources,
+            key=widget_key,
+            on_change=_clear_source_notice,
+            help="Choose whether to chart the original dataset or the last successful SQL query result.",
+        )
+        notice = st.session_state.get("viz_source_notice")
+        if notice:
+            st.info(notice)
+        if SQL_SOURCE not in sources:
+            st.caption(SQL_SOURCE_UNAVAILABLE_CAPTION)
+
+        name = escape_text(str(info["name"]))
+        rows = format_integer(int(info["rows"]))
+        cols = format_integer(int(info["columns"]))
+        st.markdown(
+            '<div class="ada-identity">'
+            f"<strong>{name}</strong>"
+            '<span class="ada-dot">•</span>'
+            f"<span>{rows} rows</span>"
+            '<span class="ada-dot">•</span>'
+            f"<span>{cols} columns</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        if info["source"] == SQL_SOURCE:
+            if info["truncated"]:
+                st.warning(TRUNCATED_SOURCE_WARNING)
+            with st.expander("View source SQL", expanded=False):
+                st.code(info["sql"] if info["sql"].strip() else "(empty query)", language="sql")
+    return str(source)
+
+
 def render() -> None:
     """Render the interactive chart builder page."""
     render_page_header(
         "Visualizations",
         "Explore relationships, discover patterns and build interactive charts from your data.",
     )
+    sync_viz_sources()
 
     if not has_dataset():
         with st.container(border=True):
@@ -617,15 +727,19 @@ def render() -> None:
             st.button("Go to Overview", on_click=_go_overview, type="primary")
         return
 
-    df = st.session_state["dataset_df"]
-    metadata = st.session_state.get("metadata")
+    info = source_info()
+    is_sql_source = info["source"] == SQL_SOURCE
+    df = st.session_state["sql_result"].dataframe if is_sql_source else st.session_state["dataset_df"]
+    metadata = info["metadata"]
     if df is None or metadata is None:
-        st.error("The active dataset is unavailable. Please reload it from Overview.")
+        st.error("The active chart source is unavailable. Please reload it from Overview or SQL Workspace.")
         return
 
     # Keep a session-level pending reset flag for future dataset switches.
     if st.session_state.get("viz_pending_reset"):
         st.session_state["viz_pending_reset"] = False
+
+    _render_source_selector(info)
 
     left, right = st.columns([0.32, 0.68], gap="large")
 
@@ -633,7 +747,7 @@ def render() -> None:
         with st.container(border=True):
             st.markdown("#### Chart configuration")
             st.caption("Changes do not regenerate the chart automatically. Use Generate Chart when ready.")
-            config = _build_config_ui(df, metadata)
+            config = _build_config_ui(df, metadata, is_sql_source=is_sql_source)
             filter_specs, convert_dates, date_policy = _render_filters(df, metadata)
             config["filters"] = filter_specs
             # Date conversion is explicit. Filters may request conversion for a
@@ -655,6 +769,6 @@ def render() -> None:
                     config["date_invalid_policy"] = config.get("date_invalid_policy", date_policy)
 
     with right:
-        _render_preview(config, df, metadata)
+        _render_preview(config, df, metadata, str(info["name"]))
 
-    _render_outputs()
+    _render_outputs(str(info["name"]))

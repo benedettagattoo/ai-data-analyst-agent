@@ -10,6 +10,7 @@ The engine is independent of Streamlit. Callers may render the returned
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
@@ -52,6 +53,7 @@ AGGREGATION_TITLES = {
     "min": "Minimum",
     "max": "Maximum",
     "nunique": "Distinct count",
+    "none": "Value",
 }
 
 PERIOD_TICK_FORMATS = {
@@ -194,9 +196,17 @@ def _require_columns(data: pd.DataFrame, columns: list[str]) -> None:
 
 
 def _native(value: Any) -> Any:
-    """Return a JSON-friendly native value without converting timestamps."""
+    """Return a JSON-friendly native value without converting timestamps.
+
+    Decimal values are converted to float only for the Plotly payload; the
+    prepared data and CSV exports keep the original Decimal objects. Very large
+    integers may lose precision in Plotly's float64 JSON representation; this
+    limitation is documented in the preparation report warnings.
+    """
     if is_missing(value):
         return None
+    if isinstance(value, Decimal):
+        return float(value)
     if isinstance(value, np.generic):
         return value.item()
     return value
@@ -228,6 +238,8 @@ def _labels(
 
 def _metric_label(spec: ChartSpec) -> str:
     aggregation = spec.aggregation or "count_rows"
+    if aggregation == "none":
+        return spec.y or "Value"
     title = AGGREGATION_TITLES.get(aggregation, aggregation.replace("_", " ").title())
     if aggregation == "count_rows":
         return "Rows"
@@ -238,6 +250,8 @@ def _metric_label(spec: ChartSpec) -> str:
 
 def _title_metric(spec: ChartSpec) -> str:
     aggregation = spec.aggregation or "count_rows"
+    if aggregation == "none":
+        return spec.y or "Value"
     title = AGGREGATION_TITLES.get(aggregation, aggregation.replace("_", " ").title())
     if aggregation == "count_rows":
         return title
@@ -298,6 +312,9 @@ def _attach_common(
             "notice": prepared.report.duplicate_notice,
         },
         duplicate_notice=prepared.report.duplicate_notice,
+        source_name=prepared.report.source_name,
+        source_truncated=prepared.report.source_truncated,
+        source_row_limit=prepared.report.source_row_limit,
         **extra,
     )
 

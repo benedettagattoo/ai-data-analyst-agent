@@ -10,14 +10,18 @@ from collections.abc import Sequence
 
 import pandas as pd
 
-from src.visualization.spec import AGGREGATIONS
+from src.visualization.spec import AGGREGATE_FUNCTIONS
 
 VALUE_COLUMN = "value"
 
 
 def supported_aggregations() -> tuple[str, ...]:
-    """Return the supported aggregation names."""
-    return AGGREGATIONS
+    """Return the supported aggregation function names.
+
+    ``aggregation='none'`` is a non-aggregated plotting mode handled by
+    ``prepare_chart_data`` and is intentionally not a groupby reduction.
+    """
+    return AGGREGATE_FUNCTIONS
 
 
 def _validate_arguments(
@@ -29,10 +33,10 @@ def _validate_arguments(
 ) -> list[str]:
     if not isinstance(df, pd.DataFrame):
         raise TypeError(f"df must be a pandas DataFrame, got {type(df).__name__}.")
-    if aggregation not in AGGREGATIONS:
+    if aggregation not in AGGREGATE_FUNCTIONS:
         raise ValueError(
             f"Unsupported aggregation {aggregation!r}. "
-            f"Supported: {', '.join(AGGREGATIONS)}."
+            f"Supported: {', '.join(AGGREGATE_FUNCTIONS)}."
         )
 
     groups = list(group_by)

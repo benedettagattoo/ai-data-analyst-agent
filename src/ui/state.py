@@ -16,6 +16,16 @@ from src.ui.sample_data import (
     SAMPLE_DATASET_PATH,
     SAMPLE_DATASET_SEPARATOR,
 )
+from src.ui.viz_sources import (
+    ORIGINAL_SOURCE,
+    ORIGINAL_VIZ_DEFAULTS,
+    SQL_FALLBACK_NOTICE,
+    SQL_SOURCE,
+    SQL_VIZ_DEFAULTS,
+    VIZ_SOURCE_DEFAULTS,
+    active_viz_source,
+    reset_viz_source_state,
+)
 
 PAGE_NAMES = [
     "Overview",
@@ -51,17 +61,12 @@ class DatasetPayload:
 
 
 VIZ_DEFAULTS: dict[str, Any] = {
-    "viz_chart_type": "bar",
-    "viz_spec_signature": None,
-    "viz_last_spec": None,
-    "viz_last_figure": None,
-    "viz_last_prepared": None,
-    "viz_last_error": None,
-    "viz_last_empty": False,
-    "viz_filters": [],
-    "viz_filter_id": 0,
-    "viz_widget_nonce": 0,
+    **{f"viz_{key}": value for key, value in ORIGINAL_VIZ_DEFAULTS.items()},
     "viz_pending_reset": False,
+}
+
+SQL_VIZ_STATE_DEFAULTS: dict[str, Any] = {
+    f"viz_sql_{key}": value for key, value in SQL_VIZ_DEFAULTS.items()
 }
 
 SQL_DEFAULTS: dict[str, Any] = {
@@ -93,6 +98,8 @@ def initialize_state() -> None:
         "load_notice": None,
         "uploader_key": 0,
         **VIZ_DEFAULTS,
+        **SQL_VIZ_STATE_DEFAULTS,
+        **VIZ_SOURCE_DEFAULTS,
         **SQL_DEFAULTS,
     }
     for key, value in defaults.items():
@@ -105,6 +112,12 @@ def reset_sql_state() -> None:
     for key, value in SQL_DEFAULTS.items():
         st.session_state[key] = value
     st.session_state["sql_dataset_generation"] = generation
+    reset_viz_source_state(SQL_SOURCE)
+    st.session_state["viz_sql_result_id"] = None
+    st.session_state["viz_sql_metadata"] = None
+    if active_viz_source() == SQL_SOURCE:
+        st.session_state["viz_source"] = ORIGINAL_SOURCE
+        st.session_state["viz_source_notice"] = SQL_FALLBACK_NOTICE
 
 
 def clear_dataset_state(*, reset_page: bool = True) -> None:
@@ -165,6 +178,10 @@ def reset_visualization_state() -> None:
     st.session_state["viz_widget_nonce"] = nonce
     st.session_state["viz_filters"] = []
     st.session_state["viz_filter_id"] = 0
+    sql_nonce = int(st.session_state.get("viz_sql_widget_nonce", 0)) + 1
+    for key, value in SQL_VIZ_STATE_DEFAULTS.items():
+        st.session_state[key] = value
+    st.session_state["viz_sql_widget_nonce"] = sql_nonce
 
 
 def set_active_dataset(payload: DatasetPayload, *, notice: str | None = None) -> None:

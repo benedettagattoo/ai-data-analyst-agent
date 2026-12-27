@@ -18,11 +18,11 @@ from pandas.api.types import (
     is_bool_dtype,
     is_categorical_dtype,
     is_datetime64_any_dtype,
-    is_numeric_dtype,
     is_object_dtype,
     is_string_dtype,
 )
 
+from src.visualization.dtypes import is_numeric_measure_series
 from src.visualization.spec import (
     AGGREGATIONS,
     CHART_TYPES,
@@ -76,10 +76,6 @@ def _err(errors: list[ValidationIssue], code: str, message: str, field: str | No
 
 def _warn(warnings: list[ValidationIssue], code: str, message: str, field: str | None = None) -> None:
     warnings.append(ValidationIssue(code=code, message=message, field=field))
-
-
-def _is_numeric_non_bool(dtype: Any) -> bool:
-    return is_numeric_dtype(dtype) and not is_bool_dtype(dtype)
 
 
 def _is_datetime(dtype: Any) -> bool:
@@ -140,7 +136,7 @@ def _validate_filter_spec(
         return
 
     if filter_spec.kind == "number_range":
-        if not _is_numeric_non_bool(dtype):
+        if not is_numeric_measure_series(series):
             _err(
                 errors,
                 "invalid_filter_type",
@@ -317,15 +313,20 @@ def _validate_aggregation_for_column(
     if y not in df.columns:
         return  # column existence reported elsewhere
 
-    dtype = df[y].dtype
-    if aggregation in NUMERIC_AGGREGATIONS:
-        if not _is_numeric_non_bool(dtype):
+    series = df[y]
+    dtype = series.dtype
+    if aggregation in NUMERIC_AGGREGATIONS or aggregation == "none":
+        if not is_numeric_measure_series(series):
             kind = "boolean" if is_bool_dtype(dtype) else str(dtype)
+            label = (
+                "Raw value mode ('none')" if aggregation == "none"
+                else f"Aggregation '{aggregation}'"
+            )
             _err(
                 errors,
                 "invalid_aggregation_dtype",
                 (
-                    f"Aggregation '{aggregation}' requires a numeric 'y' column; "
+                    f"{label} requires a numeric 'y' column; "
                     f"'{y}' is {kind}. Boolean columns are not treated as numeric measures."
                 ),
                 field="y",
@@ -357,7 +358,7 @@ def _validate_bar(spec: ChartSpec, df: pd.DataFrame, errors: list[ValidationIssu
     # We still validate basic shape: top_n requires x and an aggregation/metric context.
     if spec.top_n is not None and spec.x is None:
         _err(errors, "invalid_top_n", "top_n requires an 'x' column.", field="top_n")
-    if spec.top_n is not None and spec.aggregation is None and spec.y is not None:
+    if spec.top_n is not None and spec.aggregation in (None, "none") and spec.y is not None:
         # ambiguous: "top by raw y" without aggregation is not supported in this spec.
         _err(
             errors,
@@ -378,6 +379,14 @@ def _validate_line(spec: ChartSpec, df: pd.DataFrame, errors: list[ValidationIss
         _err(errors, "invalid_field_for_chart", "columns is only valid for correlation_heatmap charts.", field="columns")
 
     _validate_aggregation_for_column(aggregation=spec.aggregation, y=spec.y, df=df, chart_type="line", errors=errors)
+
+    if spec.aggregation == "none" and spec.time_grain is not None:
+        _err(
+            errors,
+            "invalid_raw_time_grain",
+            "Time aggregation requires an aggregation and cannot be combined with aggregation='none'.",
+            field="time_grain",
+        )
 
     if spec.time_grain is not None:
         date_col = spec.date_column or spec.x
@@ -424,12 +433,12 @@ def _validate_histogram(spec: ChartSpec, df: pd.DataFrame, errors: list[Validati
     if spec.x is None:
         _err(errors, "missing_x", "Histogram requires an 'x' column.", field="x")
     elif spec.x in df.columns:
-        dtype = df[spec.x].dtype
-        if not _is_numeric_non_bool(dtype):
+        series = df[spec.x]
+        if not is_numeric_measure_series(series):
             _err(
                 errors,
                 "invalid_histogram_x",
-                f"Histogram requires a numeric 'x' column; '{spec.x}' is {dtype}.",
+                f"Histogram requires a numeric 'x' column; '{spec.x}' is {series.dtype}.",
                 field="x",
             )
     if spec.y is not None:
@@ -451,12 +460,12 @@ def _validate_scatter(spec: ChartSpec, df: pd.DataFrame, errors: list[Validation
     for field in ("x", "y"):
         col = getattr(spec, field)
         if isinstance(col, str) and col in df.columns:
-            dtype = df[col].dtype
-            if not _is_numeric_non_bool(dtype):
+            series = df[col]
+            if not is_numeric_measure_series(series):
                 _err(
                     errors,
                     "invalid_scatter_column",
-                    f"Scatter plot requires numeric '{field}' column; '{col}' is {dtype}.",
+                    f"Scatter plot requires numeric '{field}' column; '{col}' is {series.dtype}.",
                     field=field,
                 )
     if spec.aggregation is not None:
@@ -474,12 +483,12 @@ def _validate_box(spec: ChartSpec, df: pd.DataFrame, errors: list[ValidationIssu
     if spec.y is None:
         _err(errors, "missing_y", "Box plot requires a numeric 'y' column.", field="y")
     elif spec.y in df.columns:
-        dtype = df[spec.y].dtype
-        if not _is_numeric_non_bool(dtype):
+        series = df[spec.y]
+        if not is_numeric_measure_series(series):
             _err(
                 errors,
                 "invalid_box_y",
-                f"Box plot requires a numeric 'y' column; '{spec.y}' is {dtype}.",
+                f"Box plot requires a numeric 'y' column; '{spec.y}' is {series.dtype}.",
                 field="y",
             )
     if spec.aggregation is not None:
@@ -515,12 +524,12 @@ def _validate_correlation_heatmap(spec: ChartSpec, df: pd.DataFrame, errors: lis
         _err(errors, "duplicate_columns", "Correlation heatmap columns must be distinct.", field="columns")
     for col in spec.columns:
         if col in df.columns:
-            dtype = df[col].dtype
-            if not _is_numeric_non_bool(dtype):
+            series = df[col]
+            if not is_numeric_measure_series(series):
                 _err(
                     errors,
                     "invalid_heatmap_column",
-                    f"Correlation heatmap requires numeric columns; '{col}' is {dtype}.",
+                    f"Correlation heatmap requires numeric columns; '{col}' is {series.dtype}.",
                     field="columns",
                 )
 
@@ -534,7 +543,7 @@ def _validate_donut(spec: ChartSpec, df: pd.DataFrame, errors: list[ValidationIs
         _err(errors, "invalid_field_for_chart", "columns is only valid for correlation_heatmap charts.", field="columns")
     _validate_no_time_fields(spec, errors)
     _validate_aggregation_for_column(aggregation=spec.aggregation, y=spec.y, df=df, chart_type="donut", errors=errors)
-    if spec.top_n is not None and spec.aggregation is None and spec.y is not None:
+    if spec.top_n is not None and spec.aggregation in (None, "none") and spec.y is not None:
         _err(
             errors,
             "invalid_top_n",

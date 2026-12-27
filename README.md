@@ -22,8 +22,8 @@ A local-first Streamlit dashboard for exploring CSV datasets. The current releas
   - **Dataset Explorer:** column multiselect, row-limit slider, interactive table, and column names/dtypes.
   - **Data Quality:** Overview-style KPI cards, labeled Plotly charts for missing counts and percentages, dynamic zero-based percentage axis, duplicate count/percentage, and column quality table.
   - **Statistics:** descriptive statistics split by actual pandas dtypes into numerical, categorical (text/category/boolean), and datetime tables, with em dashes for unavailable values and clear empty-state messages.
-  - **Visualizations:** interactive chart builder with chart types, explicit date conversion, filters, sorting, formatting, underlying data, analysis report, and CSV/HTML export.
-  - **SQL Workspace:** interactive read-only SQL editor against the active dataset (`dataset` table), schema explorer, schema-derived example queries, execution settings, results table with CSV download, structured errors, and session-only query history. Editor text (including unexecuted edits), last results, executed SQL, settings, and history survive in-session page navigation without auto-rerunning queries; clearing or replacing the dataset resets SQL state.
+  - **Visualizations:** interactive chart builder with chart types, explicit date conversion, filters, sorting, formatting, underlying data, analysis report, and CSV/HTML export. Charts can be built from either the **Original dataset** or the last successful **SQL query results** using the data source selector at the top of the page; each source keeps its own configuration, filters, and chart artifacts.
+  - **SQL Workspace:** interactive read-only SQL editor against the active dataset (`dataset` table), schema explorer, schema-derived example queries, execution settings, results table with CSV download, **Visualize Results** action, structured errors, and session-only query history. Editor text (including unexecuted edits), last results, executed SQL, settings, and history survive in-session page navigation without auto-rerunning queries; clearing or replacing the dataset resets SQL state.
   - No external APIs or LLMs are called; uploaded data stays in the local app session.
 
 - **DuckDB SQL engine** (`src/sql_engine.py`, `src/sql_engine_worker.py`)
@@ -77,7 +77,7 @@ The default local URL is <http://localhost:8501>. The server is configured as he
 /opt/anaconda3/bin/conda run -n ai-analyst python -m pytest -v
 ```
 
-The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, and Streamlit AppTest rendering/sample loading including the SQL Workspace.
+The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, and Streamlit AppTest rendering/sample loading including the SQL Workspace and SQL result visualizations.
 
 ## Sample dataset
 
@@ -182,6 +182,16 @@ else:
 
 In the dashboard, open **SQL Workspace**, write a query in the editor, and click **Run Query**. Example queries are generated from the active schema and are only loaded into the editor when you click **Load Example**. Queries never execute automatically on page reruns.
 
+## Visualizing SQL results
+
+When a query succeeds and returns at least one row and one column, **Visualize Results** appears beside **Download CSV** and **Clear Results**. Clicking it opens **Visualizations** with **SQL query results** selected and makes the raw result DataFrame available to the existing chart engine. The SQL query is **not re-executed**: the page uses the exact stored `SqlQueryResult` and shows its row count, column count, and the executed SQL inside the collapsed **View source SQL** expander (not the current editor text).
+
+- The **Data source** selector defaults to **Original dataset** and offers **SQL query results** only when a valid, non-empty result exists. Switching between sources never carries column selections or filters across; each source has independent chart configuration, filters, widget keys, and generated chart/export state.
+- SQL results default to the explicit **None (raw values)** aggregation with **No sorting**, so already-aggregated query output is plotted row-by-row without silent re-aggregation, top-N truncation, or inference from column names/SQL text. Standard aggregations remain available when you want further grouping.
+- A new query result invalidates only the SQL chart state (using a monotonic result-generation identifier, so even results with identical column names and row counts are distinguished). A failed, empty, or cleared result, or a dataset change/clear, drops stale SQL charts/exports and falls back to **Original dataset** with a notice. Neither the original dataset nor the SQL result DataFrame is mutated.
+- Truncated SQL results display the warning `This chart is based on a truncated SQL result and may not represent the complete query output.` in the UI, preparation report, figure metadata, and HTML export; the query is never automatically re-run with a higher row limit.
+- Plotting payloads convert `Decimal` and high-precision numeric values to 64-bit floats for Plotly with a precision warning; underlying data previews and CSV exports preserve the original raw values and dtype-faithful types (including `Decimal`, nullable integers, dates, booleans, and missing values).
+
 ## Project structure
 
 ```text
@@ -206,7 +216,7 @@ ai-data-analyst-agent/
 │   ├── sql_engine.py              # Read-only DuckDB SQL API, validation, schemas
 │   ├── sql_engine_worker.py       # Isolated worker entrypoint
 │   ├── tools.py                   # Planned
-│   ├── visualization/             # Chart specs, filters, preparation, rendering
+│   ├── visualization/             # Chart specs, dtypes, filters, preparation, rendering
 │   └── ui/
 │       ├── chart_builder.py       # Chart configuration helpers
 │       ├── components.py          # KPI/table/chart helpers
@@ -214,6 +224,7 @@ ai-data-analyst-agent/
 │       ├── sample_data.py         # Sample path and documentation
 │       ├── state.py               # Session state and load actions
 │       ├── theme.py               # Centralized design tokens and CSS
+│       ├── viz_sources.py         # Source selection, metadata and SQL chart state
 │       └── pages/
 │           ├── overview.py
 │           ├── dataset_explorer.py
@@ -232,7 +243,8 @@ ai-data-analyst-agent/
     ├── test_visualization_preparation.py
     ├── test_visualization_charts.py
     ├── test_sql_engine.py
-    └── test_sql_workspace.py
+    ├── test_sql_workspace.py
+    └── test_sql_visualizations.py
 ```
 
 ## Roadmap
@@ -244,6 +256,7 @@ ai-data-analyst-agent/
 - [x] Visualizations page with configurable charts
 - [x] Read-only DuckDB SQL engine with worker isolation, timeouts, and resource limits
 - [x] SQL Workspace page with schema explorer, dynamic examples, results, errors, and query history
+- [x] Visualize SQL query results in the Chart Builder without re-running queries
 - [ ] Python analysis execution
 - [ ] Agent orchestration and tool selection
 - [ ] Ask AI natural-language analysis (no external services connected yet)
@@ -254,7 +267,7 @@ ai-data-analyst-agent/
 - CSV row validation scans rows incrementally but still reads the source into memory as text; it is not a fully streaming loader.
 - The Ask AI page is an explicit placeholder; no AI/LLM or external API integration is implemented.
 - The SQL engine is read-only (`SELECT` / `WITH ... SELECT` against `dataset`), runs in a local worker process for controlled development, and is not a full OS-level sandbox for untrusted or multi-tenant use.
-- SQL result visualization is not part of the SQL Workspace; use the Visualizations page for charts.
+- Visualizing SQL results reuses the last successful query result in session memory; truncated results are not automatically re-run with a higher limit. Plotly payloads convert `Decimal`/high-precision values to 64-bit floats (with a warning), while the underlying data view and CSV export keep raw values.
 - Query history is kept in session memory only (last 20 executions) and is not written to disk.
 - No Python execution engine is implemented.
 - The dashboard is designed for local, single-session use; dataset state is not persisted after the browser session ends.

@@ -31,7 +31,13 @@ AGGREGATIONS = (
     "min",
     "max",
     "nunique",
+    "none",
 )
+
+# Aggregation functions that combine multiple rows. "none" is an explicit
+# non-aggregated plotting mode handled by data preparation, not a groupby
+# reduction.
+AGGREGATE_FUNCTIONS = tuple(name for name in AGGREGATIONS if name != "none")
 
 SORT_ORDERS = ("none", "x_asc", "x_desc", "y_asc", "y_desc")
 TIME_GRAINS = ("day", "week", "month", "quarter", "year")
