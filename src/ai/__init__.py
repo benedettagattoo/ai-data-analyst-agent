@@ -1,7 +1,10 @@
-"""Phase 1 AI client package: provider-independent LLM interface and Groq implementation.
+"""AI package: provider-independent LLM client and deterministic analytical tools.
 
-This package provides only a bounded chat-completion client. It does not
-execute tools, orchestrate agents, or send dataset contents to any provider.
+Phase 1 provides a bounded chat-completion client. Phase 2 adds a local,
+allowlist-based tool registry, session-independent analysis context and four
+deterministic analytical tools. This package never executes tools automatically,
+never calls an LLM inside the tool layer, and never sends dataset contents to a
+provider.
 """
 
 from .client import LLMClient
@@ -13,6 +16,17 @@ from .config import (
     MODEL_VAR,
     GroqConfig,
     load_groq_config,
+)
+from .context import (
+    DEFAULT_MAX_ARTIFACT_BYTES,
+    DEFAULT_MAX_CHART_ARTIFACTS,
+    DEFAULT_MAX_CHART_DATA_ROWS,
+    DEFAULT_MAX_TOTAL_ARTIFACT_BYTES,
+    ORIGINAL_DATASET_SOURCE,
+    SQL_RESULT_SOURCE,
+    VALID_CHART_SOURCES,
+    AnalysisContext,
+    ChartArtifact,
 )
 from .exceptions import (
     AIAuthenticationError,
@@ -36,13 +50,43 @@ from .schemas import (
     ToolCall,
     ToolDefinition,
 )
+from .tool_schemas import (
+    DEFAULT_MODEL_OUTPUT_BUDGET_BYTES,
+    MAX_ARGUMENT_PAYLOAD_BYTES,
+    MAX_TOOL_CALL_ID_LENGTH,
+    ToolError,
+    ToolExecutionData,
+    ToolResult,
+)
+from .tools import (
+    AI_SQL_MAX_ROWS,
+    AI_SQL_PREVIEW_ROWS,
+    AI_SQL_TIMEOUT_SECONDS,
+    ToolHandler,
+    ToolRegistry,
+    ToolRegistryConfig,
+    build_default_registry,
+)
 
 __all__ = [
     "API_KEY_VAR",
     "DEFAULT_MAX_COMPLETION_TOKENS",
+    "DEFAULT_MAX_ARTIFACT_BYTES",
+    "DEFAULT_MAX_CHART_ARTIFACTS",
+    "DEFAULT_MAX_CHART_DATA_ROWS",
+    "DEFAULT_MAX_TOTAL_ARTIFACT_BYTES",
     "DEFAULT_MODEL",
+    "DEFAULT_MODEL_OUTPUT_BUDGET_BYTES",
     "DEFAULT_TIMEOUT_SECONDS",
+    "MAX_ARGUMENT_PAYLOAD_BYTES",
+    "MAX_TOOL_CALL_ID_LENGTH",
     "MODEL_VAR",
+    "AI_SQL_MAX_ROWS",
+    "AI_SQL_PREVIEW_ROWS",
+    "AI_SQL_TIMEOUT_SECONDS",
+    "ORIGINAL_DATASET_SOURCE",
+    "SQL_RESULT_SOURCE",
+    "VALID_CHART_SOURCES",
     "AIAuthenticationError",
     "AIClientError",
     "AIConfigurationError",
@@ -52,6 +96,8 @@ __all__ = [
     "AIProviderError",
     "AIRateLimitError",
     "AITimeoutError",
+    "AnalysisContext",
+    "ChartArtifact",
     "ChatMessage",
     "GroqClient",
     "GroqConfig",
@@ -62,6 +108,13 @@ __all__ = [
     "TokenUsage",
     "ToolCall",
     "ToolDefinition",
+    "ToolError",
+    "ToolExecutionData",
+    "ToolHandler",
+    "ToolRegistry",
+    "ToolRegistryConfig",
+    "ToolResult",
+    "build_default_registry",
     "load_groq_config",
     "redact_secrets",
 ]

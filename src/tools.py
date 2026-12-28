@@ -1,5 +1,40 @@
-"""Tool definitions for the AI data analyst agent.
+"""Compatibility re-exports for the Phase 2 analytical tool layer.
 
-This module will define the callable tools (e.g., SQL, Python, visualization)
-that the agent can use to inspect data and perform analysis tasks.
+The implementation lives in ``src/ai/tools/`` and ``src/ai/context.py`` so it
+remains independent of Streamlit and LLM providers. This module does not
+duplicate any logic.
 """
+
+from __future__ import annotations
+
+from src.ai import (
+    AI_SQL_MAX_ROWS,
+    AI_SQL_PREVIEW_ROWS,
+    AI_SQL_TIMEOUT_SECONDS,
+    DEFAULT_MODEL_OUTPUT_BUDGET_BYTES,
+    AnalysisContext,
+    ToolCall,
+    ToolDefinition,
+    ToolError,
+    ToolExecutionData,
+    ToolRegistry,
+    ToolRegistryConfig,
+    ToolResult,
+    build_default_registry,
+)
+
+__all__ = [
+    "AI_SQL_MAX_ROWS",
+    "AI_SQL_PREVIEW_ROWS",
+    "AI_SQL_TIMEOUT_SECONDS",
+    "DEFAULT_MODEL_OUTPUT_BUDGET_BYTES",
+    "AnalysisContext",
+    "ToolCall",
+    "ToolDefinition",
+    "ToolError",
+    "ToolExecutionData",
+    "ToolRegistry",
+    "ToolRegistryConfig",
+    "ToolResult",
+    "build_default_registry",
+]

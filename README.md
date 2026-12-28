@@ -1,6 +1,6 @@
 # AI Data Analyst
 
-A local-first Streamlit dashboard for exploring CSV datasets. The current release covers a validated CSV loader, a synthetic demo dataset, interactive Overview, Dataset Explorer, Data Quality, Statistics, and Visualizations pages, plus a DuckDB-backed read-only SQL engine and interactive SQL Workspace. Phase 1 adds a reusable, provider-independent LLM client with a Groq implementation. Agent orchestration, tool execution, Python execution, and Streamlit Ask AI integration are intentionally planned for later phases.
+A local-first Streamlit dashboard for exploring CSV datasets. The current release covers a validated CSV loader, a synthetic demo dataset, interactive Overview, Dataset Explorer, Data Quality, Statistics, and Visualizations pages, plus a DuckDB-backed read-only SQL engine and interactive SQL Workspace. Phase 1 adds a reusable, provider-independent LLM client with a Groq implementation. Phase 2 adds deterministic analytical tools with an allowlist-based tool registry, session-independent analysis context, and bounded JSON tool results. Agent orchestration, Python execution, and Streamlit Ask AI integration are intentionally planned for later phases.
 
 ## What works today
 
@@ -77,7 +77,7 @@ The default local URL is <http://localhost:8501>. The server is configured as he
 /opt/anaconda3/bin/conda run -n ai-analyst python -m pytest -v
 ```
 
-The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, Streamlit AppTest rendering/sample loading including the SQL Workspace and SQL result visualizations, and the Phase 1 AI configuration and Groq client (mocked responses/exceptions, secret redaction, and network-free isolation).
+The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, Streamlit AppTest rendering/sample loading including the SQL Workspace and SQL result visualizations, the Phase 1 AI configuration and Groq client (mocked responses/exceptions, secret redaction, and network-free isolation), and the Phase 2 tool registry, dataset/SQL/chart tools, output budgets, context independence, and a local no-LLM end-to-end sequence.
 
 ## Sample dataset
 
@@ -271,6 +271,93 @@ With real credentials configured, omit `config` and `client` (`client = GroqClie
 
 **Error handling and token tracking.** All failures are raised as `AIClientError` subclasses with `code` attributes: `AIConfigurationError`, `AIAuthenticationError`, `AIRateLimitError`, `AITimeoutError`, `AIConnectionError`, `AIInvalidRequestError` (including invalid model), `AIProviderError`, and `AIMalformedResponseError`. Provider exceptions are never chained (`raise ... from None`), so credentials and response bodies cannot leak through tracebacks. `LLMResponse` reports provider token counts in `TokenUsage` (unavailable fields remain `None` rather than being invented), the response model, `finish_reason`, and measured request `duration_seconds` in wall-clock seconds.
 
+## Analytical tools (Phase 2)
+
+A deterministic, allowlist-based tool layer lives in `src/ai/tools/`, `src/ai/context.py`, and `src/ai/tool_schemas.py` (re-exported by `src/tools.py`). It is independent of Streamlit and Groq, never reads `.env`, never calls an LLM, and never executes tools automatically.
+
+| Module | Responsibility |
+| --- | --- |
+| `src/ai/context.py` | `AnalysisContext`, `ChartArtifact` and bounded local artifact storage |
+| `src/ai/tool_schemas.py` | `ToolResult`, `ToolExecutionData`, `ToolError`, strict JSON handling and budget enforcement |
+| `src/ai/tools/registry.py` | `ToolRegistry`, `ToolRegistryConfig`, JSON/schema validation and dictionary-based dispatch |
+| `src/ai/tools/dataset_tools.py` | `get_dataset_schema` and `get_dataset_profile` handlers/definitions |
+| `src/ai/tools/sql_tools.py` | `execute_sql` handler/definition routed through `src.sql_engine` |
+| `src/ai/tools/chart_tools.py` | `create_chart` handler/definition routed through `src.visualization` |
+
+**Registered tools (4):**
+
+| Tool | Arguments | Behavior |
+| --- | --- | --- |
+| `get_dataset_schema` | `{}` | Registered SQL table name (`dataset`), row/column counts, column names, pandas/DuckDB dtypes, and missing counts from `sql_engine.get_schema`; no raw rows |
+| `get_dataset_profile` | `{"columns"?: string[]}` | Dimensions, missing values, duplicate rows, numeric descriptive statistics, categorical cardinality; validates selected columns, explicitly lists omissions, no raw rows or categorical values |
+| `execute_sql` | `{"sql": string}` | Read-only query via `src.sql_engine.execute_query(SqlQueryRequest)`, trusted defaults of 100 max returned rows, 5s timeout, 20 model-facing preview rows; stores full result locally with a `result_id` |
+| `create_chart` | `{"source": "original_dataset" \| "sql_result", "sql_result_id"?: string, "chart_spec": object}` | Validates `ChartSpec` against the chosen source, builds a real Plotly figure locally, stores it in context, returns compact metadata only |
+
+**Boundaries and lifecycle:**
+
+- `AnalysisContext` is constructed by trusted application code for one session; it keeps a defensive deep copy of the active DataFrame, optional precomputed metadata/statistics, `dataset_id`, current `SqlQueryResult`/`result_id`, and bounded chart artifacts. No global mutable state exists, and the original DataFrame is never mutated.
+- `ToolRegistry.execute(ToolCall, AnalysisContext)` validates raw JSON arguments (rejecting unknown tools, duplicate registrations, malformed JSON, unexpected fields, invalid types, non-finite numbers, and oversized payloads) and dispatches through a plain name-to-handler dictionary. There is no `eval`, `exec`, dynamic import or unrestricted `getattr` dispatch.
+- `ToolResult` preserves `tool_call_id` on success and failure, serializes strictly with `allow_nan=False`, and converts directly to `ChatMessage(role="tool")` JSON content. Model-facing output defaults to an 8 KiB budget; oversized payloads are truncated deterministically with `truncated=True`, an explicit warning, and an `omitted` list of dropped fields/ranges. Full SQL frames, figures, and prepared DataFrames stay local in `AnalysisContext`.
+- Failed or replacement `execute_sql` calls invalidate the previous SQL result and all SQL-derived chart artifacts; `create_chart` rejects unknown, missing or stale `result_id` values. `Decimal` and large integers are preserved exactly in stored results and converted to JSON-safe strings/integers in previews.
+- Security note: the SQL worker is a defense-in-depth control for controlled local use, not a complete public/multi-tenant deployment sandbox. Tool arguments, SQL text, and dataset contents are treated as untrusted data, never instructions.
+
+**Usage example (local, no LLM or network calls):**
+
+```python
+import json
+
+from src.ai import AnalysisContext, ToolCall, build_default_registry
+from src.data_loader import get_dataset_metadata, get_descriptive_statistics, load_csv
+from src.ui.sample_data import SAMPLE_DATASET_PATH
+
+df = load_csv(SAMPLE_DATASET_PATH)
+context = AnalysisContext(
+    df,
+    dataset_metadata=get_dataset_metadata(df),
+    descriptive_statistics=get_descriptive_statistics(df),
+)
+registry = build_default_registry()
+print([definition.name for definition in registry.definitions()])
+
+def invoke(call_id, name, arguments):
+    result = registry.execute(
+        ToolCall(id=call_id, name=name, arguments=json.dumps(arguments)),
+        context,
+    )
+    assert result.success, result.error
+    return result
+
+invoke("call-1", "get_dataset_schema", {})
+invoke("call-2", "get_dataset_profile", {"columns": ["country", "revenue"]})
+sql = invoke(
+    "call-3",
+    "execute_sql",
+    {
+        "sql": (
+            "SELECT country, ROUND(SUM(revenue), 2) AS total_revenue "
+            "FROM dataset GROUP BY country ORDER BY total_revenue DESC"
+        )
+    },
+)
+result_id = sql.to_dict()["data"]["result_id"]
+chart = invoke(
+    "call-4",
+    "create_chart",
+    {
+        "source": "sql_result",
+        "sql_result_id": result_id,
+        "chart_spec": {
+            "chart_type": "bar",
+            "x": "country",
+            "y": "total_revenue",
+            "aggregation": "none",
+        },
+    },
+)
+print(chart.to_chat_message())  # ChatMessage(role="tool", content=JSON, tool_call_id="call-4")
+print(context.get_chart_artifact(chart.to_dict()["data"]["chart_id"]).figure)
+```
+
 ## Project structure
 
 ```text
@@ -292,16 +379,24 @@ ai-data-analyst-agent/
 │   ├── data_loader.py             # CSV loading, validation, profiling
 │   ├── agent.py                   # Planned
 │   ├── python_engine.py           # Planned
-│   ├── ai/                        # Phase 1: provider-independent LLM client
+│   ├── ai/                        # Phase 1 LLM client + Phase 2 analytical tools
 │   │   ├── __init__.py            # Public API re-exports
 │   │   ├── client.py              # LLMClient provider-independent protocol
 │   │   ├── config.py              # GroqConfig, load_groq_config (env + .env)
 │   │   ├── schemas.py             # Typed request/response/tool dataclasses
 │   │   ├── groq_client.py         # Groq SDK implementation
-│   │   └── exceptions.py          # Controlled errors and secret redaction
+│   │   ├── exceptions.py          # Controlled errors and secret redaction
+│   │   ├── context.py             # Session-independent AnalysisContext
+│   │   ├── tool_schemas.py        # ToolResult, ToolError, JSON/budget handling
+│   │   └── tools/                 # Allowlist registry and deterministic tool handlers
+│   │       ├── __init__.py        # build_default_registry
+│   │       ├── registry.py        # Validation and allowlist dispatch
+│   │       ├── dataset_tools.py   # get_dataset_schema, get_dataset_profile
+│   │       ├── sql_tools.py       # execute_sql
+│   │       └── chart_tools.py     # create_chart
 │   ├── sql_engine.py              # Read-only DuckDB SQL API, validation, schemas
 │   ├── sql_engine_worker.py       # Isolated worker entrypoint
-│   ├── tools.py                   # Planned
+│   ├── tools.py                   # Phase 2 compatibility re-exports
 │   ├── visualization/             # Chart specs, dtypes, filters, preparation, rendering
 │   └── ui/
 │       ├── chart_builder.py       # Chart configuration helpers
@@ -333,7 +428,13 @@ ai-data-analyst-agent/
     ├── test_sql_visualizations.py
     ├── conftest.py                # Shared isolated AI test fixture
     ├── test_ai_config.py
-    └── test_ai_groq_client.py
+    ├── test_ai_groq_client.py
+    ├── test_ai_tool_registry.py
+    ├── test_ai_dataset_tools.py
+    ├── test_ai_sql_tools.py
+    ├── test_ai_chart_tools.py
+    ├── test_ai_context_isolation.py
+    └── test_ai_phase2_e2e.py
 ```
 
 ## Roadmap
@@ -347,6 +448,7 @@ ai-data-analyst-agent/
 - [x] SQL Workspace page with schema explorer, dynamic examples, results, errors, and query history
 - [x] Visualize SQL query results in the Chart Builder without re-running queries
 - [x] Phase 1: provider-independent LLM client with Groq implementation
+- [x] Phase 2: deterministic analytical tools and allowlist registry (no LLM calls)
 - [ ] Python analysis execution
 - [ ] Agent orchestration and tool selection
 - [ ] Ask AI natural-language analysis (no external services connected yet)
@@ -355,8 +457,8 @@ ai-data-analyst-agent/
 ## Current limitations
 
 - CSV row validation scans rows incrementally but still reads the source into memory as text; it is not a fully streaming loader.
-- The Ask AI page remains an explicit placeholder. The Phase 1 AI client is available as a Python API only; there is no Streamlit integration, agent orchestration, tool execution, conversation memory, or automatic dataset sending yet.
-- The SQL engine is read-only (`SELECT` / `WITH ... SELECT` against `dataset`), runs in a local worker process for controlled development, and is not a full OS-level sandbox for untrusted or multi-tenant use.
+- The Ask AI page remains an explicit placeholder. The Phase 1 AI client and Phase 2 tool registry are Python APIs only; there is no Streamlit integration, agent orchestration, automatic tool execution, conversation memory, or automatic dataset sending yet. Tool outputs are data, not instructions, and a future orchestration layer must keep that boundary.
+- The SQL engine is read-only (`SELECT` / `WITH ... SELECT` against `dataset`), runs in a local worker process for controlled development, and is not a full OS-level sandbox for untrusted or multi-tenant use. The Phase 2 tool layer reuses these controls with conservative defaults (100 returned rows, 5s timeout, 20 preview rows) and does not add a separate OS sandbox.
 - Visualizing SQL results reuses the last successful query result in session memory; truncated results are not automatically re-run with a higher limit. Plotly payloads convert `Decimal`/high-precision values to 64-bit floats (with a warning), while the underlying data view and CSV export keep raw values.
 - Query history is kept in session memory only (last 20 executions) and is not written to disk.
 - No Python execution engine is implemented.
