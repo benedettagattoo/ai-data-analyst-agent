@@ -222,9 +222,11 @@ def _translate_error(exc: Exception, api_key: str) -> AIClientError:
     if isinstance(exc, APIConnectionError):
         return AIConnectionError("Could not connect to Groq. Check network connectivity.")
     if isinstance(exc, RateLimitError):
-        return AIRateLimitError(
-            "Groq rate limit or free-tier quota exceeded. Wait before making another request."
-        )
+        retry_after = _parse_retry_after(exc)
+        message = "Groq rate limit or free-tier quota exceeded. Wait before making another request."
+        if retry_after is not None:
+            message += f" Retry after {retry_after:g} seconds."
+        return AIRateLimitError(message, retry_after_seconds=retry_after)
     if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
         return AIAuthenticationError(
             "Groq authentication failed. Check GROQ_API_KEY and access to the configured model."
@@ -244,6 +246,43 @@ def _translate_error(exc: Exception, api_key: str) -> AIClientError:
     # credentials or sensitive payloads; only a redacted error class name is safe.
     error_type = redact_secrets(type(exc).__name__, (api_key,))[:80]
     return AIProviderError(f"Unexpected Groq provider error ({error_type}).")
+
+
+def _parse_retry_after(exc: Any) -> float | None:
+    """Read only safe numeric retry-after headers from a rate-limit response."""
+    response = _field(exc, "response")
+    headers = _field(response, "headers")
+    if not isinstance(headers, Mapping):
+        get_header = getattr(headers, "get", None)
+        if not callable(get_header):
+            return None
+
+        def read(name: str) -> Any:
+            return get_header(name)
+
+    else:
+        read = headers.get
+
+    def seconds(raw: Any, *, millis: bool = False) -> float | None:
+        try:
+            value = float(str(raw).strip().rstrip("s"))
+        except (TypeError, ValueError):
+            return None
+        if millis:
+            value /= 1000.0
+        if value < 0 or value > 86400 or value != value or value in (float("inf"), float("-inf")):
+            return None
+        return value
+
+    for name, millis in (
+        ("retry-after-ms", True),
+        ("retry-after", False),
+        ("x-ratelimit-reset-requests", False),
+    ):
+        candidate = seconds(read(name), millis=millis)
+        if candidate is not None:
+            return candidate
+    return None
 
 
 def _optional_non_negative_int(value: Any) -> int | None:

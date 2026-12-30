@@ -86,7 +86,8 @@ NUMERIC_FORMAT_LABELS: dict[str, str] = {
     "auto": "Automatic",
     "integer": "Integer",
     "decimal": "Decimal",
-    "percentage": "Percentage",
+    "percentage": "Percentage (0-1 fraction)",
+    "percentage_points": "Percentage points (already ×100)",
     "currency": "Currency",
 }
 

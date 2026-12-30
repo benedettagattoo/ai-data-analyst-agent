@@ -2,12 +2,15 @@
 
 An ``AnalysisContext`` is constructed by trusted application code for one
 analysis session. It owns a defensive copy of the active DataFrame, optional
-precomputed metadata/statistics, the latest SQL result and bounded local chart
-artifacts. Tool arguments supplied by a model can never create or replace the
-context or its dataset.
+precomputed metadata/statistics, bounded local SQL results and bounded local
+chart artifacts. Tool arguments supplied by a model can never create or replace
+the context or its dataset.
 
 The original DataFrame passed by the application is never mutated, and no
-module-level mutable dataset state exists.
+module-level mutable dataset state exists. Successful SQL results are retained
+under monotonic ``sql-N`` identifiers until evicted or the analysis scope is
+reset; charts reference their exact source result and are never silently
+reassigned to another result.
 """
 
 from __future__ import annotations
@@ -31,6 +34,8 @@ DEFAULT_MAX_CHART_ARTIFACTS = 20
 DEFAULT_MAX_CHART_DATA_ROWS = 10_000
 DEFAULT_MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 DEFAULT_MAX_TOTAL_ARTIFACT_BYTES = 16 * 1024 * 1024
+DEFAULT_MAX_SQL_RESULTS = 5
+DEFAULT_MAX_SQL_RESULT_BYTES = 16 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,11 +69,18 @@ class AnalysisContext:
     max_chart_data_rows: int = DEFAULT_MAX_CHART_DATA_ROWS
     max_artifact_bytes: int = DEFAULT_MAX_ARTIFACT_BYTES
     max_total_artifact_bytes: int = DEFAULT_MAX_TOTAL_ARTIFACT_BYTES
+    max_sql_results: int = DEFAULT_MAX_SQL_RESULTS
+    max_sql_result_bytes: int = DEFAULT_MAX_SQL_RESULT_BYTES
+    # Latest-result convenience views, kept in sync with ``sql_results``.
     sql_result: SqlQueryResult | None = None
     sql_result_id: str | None = None
+    sql_results: dict[str, SqlQueryResult] = field(default_factory=dict)
     chart_artifacts: dict[str, ChartArtifact] = field(default_factory=dict)
     _sql_generation: int = field(default=0, init=False, repr=False)
     _chart_generation: int = field(default=0, init=False, repr=False)
+    _scope_generation: int = field(default=0, init=False, repr=False)
+    _sql_result_bytes: dict[str, int] = field(default_factory=dict, init=False, repr=False)
+    _sql_result_total_bytes: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.dataset, pd.DataFrame):
@@ -92,6 +104,10 @@ class AnalysisContext:
         self.max_total_artifact_bytes = _positive_int(
             self.max_total_artifact_bytes, "max_total_artifact_bytes"
         )
+        self.max_sql_results = _positive_int(self.max_sql_results, "max_sql_results")
+        self.max_sql_result_bytes = _positive_int(
+            self.max_sql_result_bytes, "max_sql_result_bytes"
+        )
 
     @property
     def chart_count(self) -> int:
@@ -101,50 +117,143 @@ class AnalysisContext:
     def total_artifact_bytes(self) -> int:
         return sum(artifact.size_bytes for artifact in self.chart_artifacts.values())
 
-    def record_sql_result(self, result: SqlQueryResult) -> str | None:
-        """Store a new SQL result, invalidating any previous result and SQL charts.
+    @property
+    def scope_generation(self) -> int:
+        """Monotonic scope counter; changes only when the dataset/scope is reset."""
+        return self._scope_generation
 
-        Returns the new result identifier, or ``None`` if the execution failed or
-        produced no DataFrame. The generation counter guarantees that reused IDs
-        never occur, even for identical queries.
+    @property
+    def sql_result_ids(self) -> tuple[str, ...]:
+        """Stored SQL result identifiers in deterministic creation order."""
+        return tuple(self.sql_results)
+
+    @property
+    def sql_result_bytes(self) -> int:
+        """Combined deep memory estimate of stored SQL result DataFrames."""
+        return self._sql_result_total_bytes
+
+    def record_sql_result(
+        self,
+        result: SqlQueryResult,
+        *,
+        warnings: list[str] | None = None,
+    ) -> str | None:
+        """Store a successful SQL result under a new monotonic ``sql-N`` ID.
+
+        Failed or empty-frame results have no side effects: earlier successful
+        results and their chart artifacts stay valid. Older results are evicted
+        oldest-first only when the count or combined byte budget is exceeded.
         """
-        self._sql_generation += 1
-        self._invalidate_sql_charts()
-        if not isinstance(result, SqlQueryResult) or not result.ok or result.dataframe is None:
-            self.sql_result = None
-            self.sql_result_id = None
+        if (
+            not isinstance(result, SqlQueryResult)
+            or not result.ok
+            or result.dataframe is None
+        ):
             return None
+
+        self._sql_generation += 1
+        result_id = f"sql-{self._sql_generation}"
+        # No DataFrame copy: the result is already owned by this context.
+        self.sql_results[result_id] = result
+        size = int(result.dataframe.memory_usage(deep=True).sum())
+        self._sql_result_bytes[result_id] = size
+        self._sql_result_total_bytes += size
         self.sql_result = result
-        self.sql_result_id = f"sql-{self._sql_generation}"
-        return self.sql_result_id
+        self.sql_result_id = result_id
+
+        eviction_warnings: list[str] = []
+        while len(self.sql_results) > self.max_sql_results or (
+            self._sql_result_total_bytes > self.max_sql_result_bytes
+            and len(self.sql_results) > 1
+        ):
+            oldest_id = next(
+                (key for key in self.sql_results if key != result_id), None
+            )
+            if oldest_id is None:
+                break
+            self._drop_sql_result(oldest_id)
+            eviction_warnings.append(
+                f"Evicted oldest stored SQL result {oldest_id} to enforce the "
+                f"{self.max_sql_results}-result / {self.max_sql_result_bytes}-byte limit."
+            )
+
+        if size > self.max_sql_result_bytes:
+            eviction_warnings.append(
+                f"Stored SQL result {result_id} ({size} bytes) exceeds the "
+                f"{self.max_sql_result_bytes}-byte combined budget; older results were evicted."
+            )
+
+        removed_charts = self._invalidate_orphan_sql_charts()
+        if removed_charts:
+            eviction_warnings.append(
+                "Removed chart artifacts derived from evicted SQL results: "
+                + ", ".join(removed_charts)
+                + "."
+            )
+        if warnings is not None:
+            warnings.extend(eviction_warnings)
+        return result_id
 
     def clear_sql_result(self) -> None:
-        """Invalidate the current SQL result and all SQL-derived chart artifacts."""
+        """Invalidate all stored SQL results and SQL-derived chart artifacts."""
         self._sql_generation += 1
+        self._scope_generation += 1
+        self.sql_results.clear()
+        self._sql_result_bytes.clear()
+        self._sql_result_total_bytes = 0
         self.sql_result = None
         self.sql_result_id = None
-        self._invalidate_sql_charts()
+        self._invalidate_orphan_sql_charts()
+
+    def reset_dataset(
+        self,
+        dataset: pd.DataFrame,
+        *,
+        dataset_id: str | None = None,
+        dataset_metadata: dict[str, Any] | None = None,
+        descriptive_statistics: dict[str, Any] | None = None,
+    ) -> None:
+        """Replace the active dataset and invalidate all results and charts."""
+        if not isinstance(dataset, pd.DataFrame):
+            raise TypeError("dataset must be a pandas DataFrame.")
+        self.dataset = dataset.copy(deep=True)
+        self.dataset_id = (
+            sanitize_text(dataset_id, max_length=128) if dataset_id is not None else None
+        )
+        self.dataset_metadata = (
+            dict(dataset_metadata) if isinstance(dataset_metadata, dict) else None
+        )
+        self.descriptive_statistics = (
+            dict(descriptive_statistics)
+            if isinstance(descriptive_statistics, dict)
+            else None
+        )
+        self.clear_sql_result()
+        self.chart_artifacts.clear()
 
     def get_sql_result(self, result_id: str) -> SqlQueryResult:
-        """Return the active SQL result for ``result_id`` or raise ``ToolError``."""
+        """Return the exact stored result for ``result_id`` or raise ``ToolError``.
+
+        Unknown, evicted or invalidated identifiers are never substituted with
+        the latest result.
+        """
         if (
             not isinstance(result_id, str)
             or not result_id
-            or self.sql_result is None
-            or self.sql_result_id is None
-            or result_id != self.sql_result_id
+            or result_id not in self.sql_results
         ):
             raise ToolError(
                 "STALE_SQL_RESULT",
                 "The requested SQL result is missing or stale. Run execute_sql again before charting.",
             )
-        df = self.sql_result.dataframe
-        if df is None or df.empty or len(self.sql_result.columns) == 0:
+        result = self.sql_results[result_id]
+        df = result.dataframe
+        if df is None or df.empty or len(result.columns) == 0:
             raise ToolError(
                 "EMPTY_SQL_RESULT",
                 "The stored SQL result has no rows to chart.",
             )
-        return self.sql_result
+        return result
 
     def add_chart_artifact(
         self,
@@ -211,14 +320,28 @@ class AnalysisContext:
             return None
         return self.chart_artifacts.get(chart_id)
 
-    def _invalidate_sql_charts(self) -> None:
+    def _drop_sql_result(self, result_id: str) -> None:
+        del self.sql_results[result_id]
+        self._sql_result_total_bytes -= self._sql_result_bytes.pop(result_id, 0)
+        if self.sql_result_id == result_id:
+            self.sql_result = None
+            self.sql_result_id = None
+
+    def _invalidate_orphan_sql_charts(self) -> list[str]:
+        """Remove SQL-derived charts whose exact source result no longer exists."""
         stale = [
             chart_id
             for chart_id, artifact in self.chart_artifacts.items()
             if artifact.source == SQL_RESULT_SOURCE
+            and (artifact.source_id not in self.sql_results)
         ]
         for chart_id in stale:
             del self.chart_artifacts[chart_id]
+        return stale
+
+    def _invalidate_sql_charts(self) -> None:
+        """Compatibility helper: invalidate charts for dropped SQL results."""
+        self._invalidate_orphan_sql_charts()
 
 
 def _positive_int(value: Any, name: str) -> int:

@@ -25,11 +25,18 @@ class ToolCall:
 
 @dataclass(frozen=True, slots=True)
 class ToolDefinition:
-    """A function tool made available to the model (never executed by this client)."""
+    """A function tool made available to the model (never executed by this client).
+
+    ``parameters`` is the compact model-facing JSON schema sent to the provider.
+    ``validation_parameters`` optionally supplies a stricter local validation
+    schema when the advertised schema intentionally omits advanced options;
+    validation falls back to ``parameters`` when not provided.
+    """
 
     name: str
     description: str = ""
     parameters: dict[str, Any] = field(default_factory=dict)
+    validation_parameters: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)

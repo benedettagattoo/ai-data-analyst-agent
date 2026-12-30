@@ -154,14 +154,21 @@ def _render_format_controls(*, label: str, key_prefix: str, default_kind: str = 
         index=list(NUMERIC_FORMAT_LABELS.keys()).index(default_kind),
         key=_key(f"{key_prefix}_format_kind"),
         help=(
-            "Formatting affects display only. Percentages are treated as fractions: "
-            "0.10 is displayed as 10.0% (values are not multiplied before analysis)."
+            "Formatting affects display only. 'Percentage' treats 0.10 as 10.00%; "
+            "'Percentage points' formats already-scaled 34.27 as 34.27%. "
+            "Values are never multiplied before analysis."
         ),
     )
     if kind == "auto":
         return None
 
-    default_precision = {"integer": 0, "decimal": 2, "percentage": 1, "currency": 2}[kind]
+    default_precision = {
+        "integer": 0,
+        "decimal": 2,
+        "percentage": 2,
+        "percentage_points": 2,
+        "currency": 2,
+    }[kind]
     precision = st.number_input(
         f"{label} decimal precision",
         min_value=0,

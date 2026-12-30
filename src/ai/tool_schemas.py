@@ -55,6 +55,10 @@ ESSENTIAL_DATA_KEYS = frozenset(
         "plotted_row_count",
         "engine_truncated",
         "preview_truncated",
+        "result_complete",
+        "unseen_result_rows",
+        "completeness_status",
+        "completeness_statement",
         "truncated",
     }
 )
@@ -256,6 +260,15 @@ def _mark_truncated(payload: dict[str, Any], omitted: list[str]) -> None:
     payload["omitted"] = list(dict.fromkeys(omitted))
 
 
+def _shorten_string(value: str, max_chars: int) -> str:
+    """Return a shortened string whose length never exceeds ``max_chars``."""
+    suffix = "...[truncated]"
+    if max_chars <= len(suffix):
+        return suffix[:max_chars]
+    prefix = value[: max_chars - len(suffix)].rstrip()
+    return f"{prefix}{suffix}"[:max_chars]
+
+
 def _record_omission(omitted: list[str], marker: str, *, group: str | None = None) -> None:
     """Record an omission, replacing prior markers for the same field/range."""
     if group is not None:
@@ -346,13 +359,13 @@ def _enforce_budget(payload: dict[str, Any], budget: int) -> dict[str, Any]:
         )
         if string_keys:
             key = string_keys[0]
-            data[key] = data[key][:40] + "...[truncated]"
+            data[key] = _shorten_string(data[key], 40)
             _record_omission(omitted, f"data.{key} (characters)")
             continue
         error = result.get("error")
         if isinstance(error, dict) and isinstance(error.get("message"), str):
             if len(error["message"]) > 80:
-                error["message"] = error["message"][:80] + "...[truncated]"
+                error["message"] = _shorten_string(error["message"], 80)
                 _record_omission(omitted, "error.message (characters)")
                 continue
             if isinstance(error.get("details"), dict) and error["details"]:
@@ -361,14 +374,17 @@ def _enforce_budget(payload: dict[str, Any], budget: int) -> dict[str, Any]:
                 continue
         break
 
-    # Step 5: drop non-truncation warnings from the end in shrinking halves.
+    # Step 5: drop non-truncation warnings from the end in shrinking halves,
+    # always preserving the canonical truncation warning.
     warnings: list[str] = result["warnings"]
     while _size(result) > budget:
         droppable = [i for i, text in enumerate(warnings) if text != TRUNCATION_WARNING]
         if not droppable:
             break
         start = droppable[len(droppable) // 2]
-        del warnings[start:]
+        warnings[:] = [
+            text for i, text in enumerate(warnings) if i < start or text == TRUNCATION_WARNING
+        ]
         _record_omission(omitted, f"warnings[{start}:]", group="warnings[")
 
     # Step 6: drop remaining data keys (least essential first, then by size).
@@ -380,32 +396,176 @@ def _enforce_budget(payload: dict[str, Any], budget: int) -> dict[str, Any]:
     # Step 7: last-resort minimal payload that still preserves all field names,
     # the tool call identifier and an explicit truncation notice.
     if _size(result) > budget:
-        minimal: dict[str, Any] = {
-            "tool_call_id": result["tool_call_id"],
-            "tool_name": result["tool_name"],
-            "success": result["success"],
-            "data": {},
-            "error": {"code": "OUTPUT_BUDGET_EXCEEDED", "message": "Output exceeded budget."},
-            "warnings": ["Output truncated to the configured budget."],
-            "duration": result["duration"],
-            "truncated": True,
-            "omitted": list(dict.fromkeys(omitted + ["all_data"])),
-        }
-        if "artifact_refs" in result:
-            minimal["artifact_refs"] = {}
-        while _size(minimal) > budget and minimal["omitted"]:
-            last = minimal["omitted"][-1]
-            if len(last) > 24:
-                minimal["omitted"][-1] = last[:21] + "..."
-            else:
-                minimal["omitted"].pop()
-        if _size(minimal) > budget:
-            minimal["error"] = {"code": "OUTPUT_BUDGET_EXCEEDED", "message": "Truncated."}
-        if _size(minimal) > budget:
-            minimal["warnings"] = ["Output truncated."]
-        if _size(minimal) > budget:
-            raise ValueError("Output budget is too small for a minimal tool result.")
-        return minimal
+        return _minimal_payload(result, omitted, budget)
 
     result["omitted"] = list(dict.fromkeys(omitted))
+    _reconcile_sql_completeness(result, budget)
     return result
+
+
+def _minimal_payload(
+    result: dict[str, Any], omitted: list[str], budget: int
+) -> dict[str, Any]:
+    """Build a minimal bounded payload that never claims completeness while truncated."""
+    minimal: dict[str, Any] = {
+        "tool_call_id": result["tool_call_id"],
+        "tool_name": result["tool_name"],
+        "success": result["success"],
+        "data": {},
+        "error": {"code": "OUTPUT_BUDGET_EXCEEDED", "message": "Output exceeded budget."},
+        "warnings": (
+            [TRUNCATION_WARNING]
+            if result.get("truncated")
+            else ["Output truncated to the configured budget."]
+        ),
+        "duration": result["duration"],
+        "truncated": True,
+        "omitted": list(dict.fromkeys(omitted + ["all_data"])),
+    }
+    if "artifact_refs" in result:
+        minimal["artifact_refs"] = {}
+    if result.get("tool_name") == "execute_sql" and result.get("success") is True:
+        minimal["data"] = {
+            "result_complete": False,
+            "unseen_result_rows": None,
+            "completeness_status": "serialization_truncated",
+            "completeness_statement": "Incomplete query result; total omitted rows unknown.",
+        }
+    while _size(minimal) > budget and minimal["omitted"]:
+        last = minimal["omitted"][-1]
+        if len(last) > 24:
+            minimal["omitted"][-1] = last[:21] + "..."
+        else:
+            minimal["omitted"].pop()
+    for key in (
+        "completeness_statement",
+        "completeness_status",
+        "unseen_result_rows",
+        "result_complete",
+    ):
+        if _size(minimal) <= budget:
+            break
+        minimal["data"].pop(key, None)
+    if _size(minimal) > budget:
+        minimal["error"] = {"code": "OUTPUT_BUDGET_EXCEEDED", "message": "Truncated."}
+    if _size(minimal) > budget:
+        raise ValueError("Output budget is too small for a minimal tool result.")
+    return minimal
+
+
+def _reconcile_sql_completeness(payload: dict[str, Any], budget: int) -> None:
+    """Prevent budget reduction from leaving contradictory SQL completeness metadata."""
+    if payload.get("tool_name") != "execute_sql" or payload.get("success") is not True:
+        return
+    data = payload.get("data")
+    if not isinstance(data, dict) or not any(
+        key in data
+        for key in ("returned_row_count", "completeness_status", "result_complete", "preview_limit")
+    ):
+        return
+
+    preview_rows = data.get("preview_rows")
+    shown_rows = len(preview_rows) if isinstance(preview_rows, list) else None
+    if shown_rows is not None:
+        data["preview_row_count"] = shown_rows
+    else:
+        data.pop("preview_row_count", None)
+
+    returned = data.get("returned_row_count")
+    returned_int = returned if isinstance(returned, int) and not isinstance(returned, bool) else None
+    shown = data.get("preview_row_count")
+    shown_int = shown if isinstance(shown, int) and not isinstance(shown, bool) else None
+
+    omitted_markers = payload.get("omitted", [])
+    rows_omitted_by_budget = any(
+        isinstance(marker, str) and marker.startswith("data.preview_rows")
+        for marker in omitted_markers
+    ) or (returned_int is not None and shown_int is not None and shown_int < returned_int)
+    budget_truncated = rows_omitted_by_budget and bool(payload.get("truncated"))
+    engine_truncated = bool(data.get("engine_truncated"))
+    preview_truncated = data.get("preview_truncated") is True or (
+        returned_int is not None and shown_int is not None and returned_int > shown_int
+    )
+
+    if budget_truncated:
+        data["result_complete"] = False
+        data["unseen_result_rows"] = None
+        data["completeness_status"] = "serialization_truncated"
+        data["completeness_statement"] = (
+            "Serialization-budget-truncated query result. Shown rows are incomplete; "
+            "total omitted row count is unknown."
+        )
+        data["preview_truncated"] = preview_truncated or shown_rows == 0
+    elif engine_truncated:
+        data["result_complete"] = False
+        data["unseen_result_rows"] = None
+        data["completeness_status"] = "engine_truncated"
+        data["completeness_statement"] = (
+            f"Engine-truncated query result. Only the first {returned_int} permitted rows "
+            "are available; total result size is unknown."
+            if returned_int is not None
+            else "Engine-truncated query result. Total result size is unknown."
+        )
+    elif preview_truncated:
+        unseen = (
+            returned_int - shown_int
+            if returned_int is not None and shown_int is not None
+            else None
+        )
+        data["result_complete"] = False
+        data["unseen_result_rows"] = unseen
+        data["completeness_status"] = "preview_truncated"
+        data["completeness_statement"] = (
+            f"Preview-truncated query result. {shown_int} of {returned_int} returned rows "
+            f"are shown; {unseen} returned rows are omitted."
+            if shown_int is not None and returned_int is not None and unseen is not None
+            else "Preview-truncated query result. Not all returned rows are shown."
+        )
+    else:
+        data["result_complete"] = True
+        data["unseen_result_rows"] = 0
+        data["completeness_status"] = "complete"
+        data["completeness_statement"] = (
+            "Complete query result. The query returned 0 rows. No result rows exist."
+            if returned_int == 0
+            else (
+                f"Complete query result. All {returned_int} returned rows are shown. "
+                "No additional result rows exist."
+                if returned_int is not None
+                else "Complete query result. All returned rows are shown. "
+                "No additional result rows exist."
+            )
+        )
+
+    compact = {
+        "serialization_truncated": "Incomplete query result; omitted rows unknown.",
+        "engine_truncated": "Engine-truncated query result; total size unknown.",
+        "preview_truncated": "Incomplete query result; omitted rows exist.",
+        "complete": "Complete query result; all rows shown.",
+    }[data["completeness_status"]]
+    while _size(payload) > budget:
+        statement = data.get("completeness_statement")
+        if isinstance(statement, str) and statement != compact:
+            data["completeness_statement"] = compact
+            continue
+        if "dataset_quality" in data:
+            del data["dataset_quality"]
+            _record_omission(payload["omitted"], "data.dataset_quality")
+            continue
+        droppable = sorted(
+            key for key in data if key not in ESSENTIAL_DATA_KEYS
+        )
+        if droppable:
+            key = droppable[0]
+            del data[key]
+            _record_omission(payload["omitted"], f"data.{key}")
+            continue
+        if "completeness_statement" in data:
+            del data["completeness_statement"]
+            _record_omission(payload["omitted"], "data.completeness_statement")
+            continue
+        break
+    if _size(payload) > budget:
+        minimal = _minimal_payload(payload, payload["omitted"], budget)
+        payload.clear()
+        payload.update(minimal)

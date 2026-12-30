@@ -28,10 +28,7 @@ NUMERIC_STAT_KEYS = ("count", "mean", "std", "min", "25%", "50%", "75%", "max")
 
 DATASET_SCHEMA_DEFINITION = ToolDefinition(
     name="get_dataset_schema",
-    description=(
-        "Return the registered SQL table name, dataset dimensions, column names, "
-        "pandas/DuckDB column types and missing-value counts. Does not return raw rows."
-    ),
+    description="Return SQL table name, dimensions, column names/types and missing counts; no raw rows.",
     parameters={
         "type": "object",
         "properties": {},
@@ -43,20 +40,13 @@ DATASET_SCHEMA_DEFINITION = ToolDefinition(
 DATASET_PROFILE_DEFINITION = ToolDefinition(
     name="get_dataset_profile",
     description=(
-        "Return compact dataset profiling information (dimensions, missing values, "
-        "duplicate row count, numerical descriptive statistics and categorical "
-        "cardinality) for all columns or an explicit list of columns. Raw rows and "
-        "individual categorical values are omitted."
+        "Return compact profiling (missing values, duplicates, numeric stats, "
+        "categorical cardinality). No raw rows or category values."
     ),
     parameters={
         "type": "object",
         "properties": {
-            "columns": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Optional list of column names to profile; omit to profile all columns.",
-                "maxItems": 500,
-            }
+            "columns": {"type": "array", "items": {"type": "string"}, "maxItems": 500}
         },
         "required": [],
         "additionalProperties": False,

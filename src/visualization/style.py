@@ -14,6 +14,7 @@ Design goals:
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any
@@ -97,8 +98,49 @@ def json_safe(value: Any) -> Any:
     return value
 
 
+DEFAULT_NUMERIC_PRECISION = 2
+DEFAULT_FORMAT_PRECISION = {
+    "integer": 0,
+    "decimal": 2,
+    "currency": 2,
+    "percentage": 2,
+    "percentage_points": 2,
+}
+
+_PERCENT_TOKENS = frozenset({"pct", "percent", "percentage"})
+_ACRONYM_TOKENS = frozenset({"id", "sku", "usd", "eur", "gbp", "sql", "csv"})
+
+
+def humanize_identifier(name: str) -> str:
+    """Return a readable label from a technical column identifier.
+
+    Display-only: underlying DataFrame column names, SQL aliases and chart
+    specifications are never modified. Common percentage suffixes become
+    ``(%)``; no currency or business meaning is ever inferred.
+    """
+    text = name.strip()
+    if not text:
+        return name
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
+    tokens = [token for token in re.split(r"[\s_\-]+", text) if token]
+    if not tokens:
+        return name
+    words: list[str] = []
+    for token in tokens:
+        lowered = token.lower()
+        if lowered in _PERCENT_TOKENS:
+            words.append("(%)")
+        elif lowered in _ACRONYM_TOKENS:
+            words.append(lowered.upper())
+        elif lowered == "(%)":
+            words.append("(%)")
+        else:
+            words.append(token[:1].upper() + token[1:])
+    return " ".join(words)
+
+
 def format_number(value: Any) -> str:
-    """Format a number for display only; callers keep the original precision."""
+    """Format a number for display only with compact two-decimal precision."""
     if is_missing(value):
         return ""
     try:
@@ -111,16 +153,17 @@ def format_number(value: Any) -> str:
         return "0"
     if 0 < abs(number) < 1e-6:
         return f"{number:.6g}"
-    return f"{number:,.6f}".rstrip("0").rstrip(".")
+    return f"{number:,.{DEFAULT_NUMERIC_PRECISION}f}".rstrip("0").rstrip(".")
 
 
 def format_value(value: Any, numeric_format: NumericFormat | None = None) -> str:
     """Format a numeric value for display only.
 
-    ``None``/non-numeric values return an empty string. Percentage formatting
-    treats the input as a fraction (``0.10`` becomes ``10.0%``) and never changes
-    the value stored in the figure. Currency symbols are explicit; no symbol is
-    inferred from column names.
+    ``None``/non-numeric values return an empty string. ``percentage`` treats
+    the input as a fraction (``0.10`` -> ``10.00%``), while
+    ``percentage_points`` formats already-scaled values (``34.2724`` ->
+    ``34.27%``). Values are never rescaled or changed in the figure. Currency
+    symbols are explicit; no symbol is inferred from column names.
     """
     if is_missing(value):
         return ""
@@ -137,10 +180,12 @@ def format_value(value: Any, numeric_format: NumericFormat | None = None) -> str
     kind = numeric_format.kind
     precision = numeric_format.precision
     if precision is None:
-        precision = {"integer": 0, "decimal": 2, "currency": 2, "percentage": 1}[kind]
+        precision = DEFAULT_FORMAT_PRECISION[kind]
 
     if kind == "percentage":
         return f"{number:,.{precision}%}"
+    if kind == "percentage_points":
+        return f"{number:,.{precision}f}%"
     if kind == "integer":
         return f"{number:,.0f}"
 
@@ -162,10 +207,14 @@ def tick_format(
     kind = numeric_format.kind
     precision = numeric_format.precision
     if precision is None:
-        precision = {"integer": 0, "decimal": 2, "currency": 2, "percentage": 1}[kind]
+        precision = DEFAULT_FORMAT_PRECISION[kind]
 
     if kind == "percentage":
+        # D3/Plotly % multiplies by 100 for fraction inputs (0.10 -> 10%).
         return {"tickformat": f",.{precision}%", "tickprefix": None, "ticksuffix": None}
+    if kind == "percentage_points":
+        # Values are already percentage points; do NOT multiply by 100.
+        return {"tickformat": f",.{precision}f", "tickprefix": None, "ticksuffix": "%"}
     if kind == "currency":
         return {
             "tickformat": f",.{precision}f",

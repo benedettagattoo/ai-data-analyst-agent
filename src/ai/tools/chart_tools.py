@@ -36,6 +36,20 @@ _FORMAT_SCHEMA = {
     "additionalProperties": False,
 }
 
+# Compact advertised format: no currency_symbol (still accepted by validation).
+_MODEL_FORMAT_SCHEMA = {
+    "type": ["object", "null"],
+    "properties": {
+        "kind": {
+            "type": "string",
+            "enum": list(VALUE_FORMATS),
+            "description": "percentage=fraction; percentage_points=already ×100.",
+        },
+        "precision": {"type": ["integer", "null"], "minimum": 0, "maximum": 12},
+    },
+    "additionalProperties": False,
+}
+
 _FILTER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -77,33 +91,60 @@ CHART_SPEC_PROPERTIES: dict[str, Any] = {
     "y_format": _FORMAT_SCHEMA,
 }
 
+_FULL_CREATE_CHART_PARAMETERS = {
+    "type": "object",
+    "properties": {
+        "source": {"type": "string", "enum": list(VALID_CHART_SOURCES)},
+        "sql_result_id": {"type": ["string", "null"]},
+        "chart_spec": {
+            "type": "object",
+            "properties": CHART_SPEC_PROPERTIES,
+            "required": ["chart_type"],
+            "additionalProperties": False,
+        },
+    },
+    "required": ["source", "chart_spec"],
+    "additionalProperties": False,
+}
+
+# Model-facing compact schema: common analytical options. Validation still uses
+# the full ChartSpec schema (``validation_parameters``) so advanced options
+# (filters, date handling, bins, correlation, etc.) remain fully supported and
+# strictly validated when supplied.
 CREATE_CHART_DEFINITION = ToolDefinition(
     name="create_chart",
     description=(
-        "Generate a Plotly chart from the original dataset or from an execute_sql "
-        "result identified by result_id. Validate the chart specification against "
-        "the selected source; use aggregation='none' to plot already-aggregated "
-        "SQL metrics in SQL row order."
+        "Render a Plotly chart from 'original_dataset' or an execute_sql result_id; "
+        "use aggregation='none' for aggregated SQL metrics."
     ),
     parameters={
         "type": "object",
         "properties": {
             "source": {"type": "string", "enum": list(VALID_CHART_SOURCES)},
-            "sql_result_id": {
-                "type": ["string", "null"],
-                "description": "Required when source='sql_result'; use the result_id returned by execute_sql.",
-            },
+            "sql_result_id": {"type": "string"},
             "chart_spec": {
                 "type": "object",
-                "properties": CHART_SPEC_PROPERTIES,
+                "properties": {
+                    "chart_type": CHART_SPEC_PROPERTIES["chart_type"],
+                    "x": CHART_SPEC_PROPERTIES["x"],
+                    "y": CHART_SPEC_PROPERTIES["y"],
+                    "color": CHART_SPEC_PROPERTIES["color"],
+                    "aggregation": CHART_SPEC_PROPERTIES["aggregation"],
+                    "title": CHART_SPEC_PROPERTIES["title"],
+                    "sort": CHART_SPEC_PROPERTIES["sort"],
+                    "top_n": CHART_SPEC_PROPERTIES["top_n"],
+                    "value_format": _MODEL_FORMAT_SCHEMA,
+                    "x_format": _MODEL_FORMAT_SCHEMA,
+                    "y_format": _MODEL_FORMAT_SCHEMA,
+                },
                 "required": ["chart_type"],
                 "additionalProperties": False,
-                "description": "ChartSpec fields validated by the existing visualization engine.",
             },
         },
         "required": ["source", "chart_spec"],
         "additionalProperties": False,
     },
+    validation_parameters=_FULL_CREATE_CHART_PARAMETERS,
 )
 
 

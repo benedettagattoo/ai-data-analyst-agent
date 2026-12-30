@@ -1,6 +1,6 @@
 # AI Data Analyst
 
-A local-first Streamlit dashboard for exploring CSV datasets. The current release covers a validated CSV loader, a synthetic demo dataset, interactive Overview, Dataset Explorer, Data Quality, Statistics, and Visualizations pages, plus a DuckDB-backed read-only SQL engine and interactive SQL Workspace. Phase 1 adds a reusable, provider-independent LLM client with a Groq implementation. Phase 2 adds deterministic analytical tools with an allowlist-based tool registry, session-independent analysis context, and bounded JSON tool results. Agent orchestration, Python execution, and Streamlit Ask AI integration are intentionally planned for later phases.
+A local-first Streamlit dashboard for exploring CSV datasets. The current release covers a validated CSV loader, a synthetic demo dataset, interactive Overview, Dataset Explorer, Data Quality, Statistics, and Visualizations pages, plus a DuckDB-backed read-only SQL engine and interactive SQL Workspace. Phase 1 adds a reusable, provider-independent LLM client with a Groq implementation. Phase 2 adds deterministic analytical tools with an allowlist-based tool registry, session-independent analysis context, and bounded JSON tool results. Phase 3 adds a provider-independent, bounded and observable agent orchestration backend that connects the LLM client to the tool registry. Python execution and the Streamlit Ask AI interface are intentionally planned for later phases.
 
 ## What works today
 
@@ -34,6 +34,11 @@ A local-first Streamlit dashboard for exploring CSV datasets. The current releas
   - Returns structured `SqlQueryResult` objects with `ok`, `dataframe`, `columns`, `row_count`, `execution_ms`, `truncated`, `limit_applied`, `error` (typed error code and friendly message), and `warnings`.
   - `get_schema(df)` reports column names, pandas/DuckDB types, row count, and observed missing counts without mutating the input DataFrame.
   - Security note: worker isolation, statement checks, and restrictive DuckDB settings are defense-in-depth controls for controlled local development, not a full OS sandbox.
+
+- **AI agent orchestration** (`src/ai/agent.py`, `src/ai/agent_schemas.py`, `src/ai/prompts.py`, `src/ai/guardrails.py`)
+  - Synchronous, provider-independent `DataAnalystAgent` connecting any `LLMClient` to the allowlist `ToolRegistry` and a trusted `AnalysisContext`.
+  - Run-local bounded tool-calling loop with immutable `AgentConfig`, monotonic deadline, duplicate/loop detection, structured termination reasons, safe provider error mapping, and strict JSON-compatible `AgentResult`/`AgentStep` traces.
+  - No Groq or Streamlit imports, no conversational memory between runs, no `.env` reads, no automatic retries, and no network calls during import or construction.
 
 ## Installation
 
@@ -77,7 +82,7 @@ The default local URL is <http://localhost:8501>. The server is configured as he
 /opt/anaconda3/bin/conda run -n ai-analyst python -m pytest -v
 ```
 
-The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, Streamlit AppTest rendering/sample loading including the SQL Workspace and SQL result visualizations, the Phase 1 AI configuration and Groq client (mocked responses/exceptions, secret redaction, and network-free isolation), and the Phase 2 tool registry, dataset/SQL/chart tools, output budgets, context independence, and a local no-LLM end-to-end sequence.
+The suite covers the CSV loader, dashboard helpers, sample dataset structure/financial consistency, session-state reset, redesigned KPI/chart helpers, dtype-aware statistics regression cases, percentage chart scaling, visualization specs/preparation/charts, SQL engine validation, isolation, timeouts and resource limits, Streamlit AppTest rendering/sample loading including the SQL Workspace and SQL result visualizations, the Phase 1 AI configuration and Groq client (mocked responses/exceptions, secret redaction, and network-free isolation), the Phase 2 tool registry, dataset/SQL/chart tools, output budgets, context independence, and a local no-LLM end-to-end sequence; and the Phase 3 agent configuration, execution loop, guardrails, bounded duplicate-request recovery, SQL result completeness/truncation semantics, factual grounding, trace/result serialization, and scripted end-to-end workflows using the real analytical tools. All AI tests are offline, never read the real ``.env`` file, and block network access.
 
 ## Sample dataset
 
@@ -191,6 +196,7 @@ When a query succeeds and returns at least one row and one column, **Visualize R
 - A new query result invalidates only the SQL chart state (using a monotonic result-generation identifier, so even results with identical column names and row counts are distinguished). A failed, empty, or cleared result, or a dataset change/clear, drops stale SQL charts/exports and falls back to **Original dataset** with a notice. Neither the original dataset nor the SQL result DataFrame is mutated.
 - Truncated SQL results display the warning `This chart is based on a truncated SQL result and may not represent the complete query output.` in the UI, preparation report, figure metadata, and HTML export; the query is never automatically re-run with a higher row limit.
 - Plotting payloads convert `Decimal` and high-precision numeric values to 64-bit floats for Plotly with a precision warning; underlying data previews and CSV exports preserve the original raw values and dtype-faithful types (including `Decimal`, nullable integers, dates, booleans, and missing values).
+- Display formatting is human-readable without renaming data: default titles, axis labels, legends and hover labels turn technical identifiers into readable text (for example `profit_margin_pct` → `Profit Margin (%)`), while an explicit `title`, DataFrame column names, SQL identifiers and spec fields stay unchanged. `value_format` (bar/line/donut), `x_format` and `y_format` (scatter/box/histogram) distinguish `percentage` for fractions (`0.342724` → `34.27%`) from `percentage_points` for already-scaled percentages (`34.2724` → `34.27%`, no second ×100). Numeric display defaults to two decimals; underlying figure values, bar labels, hover values and CSV exports keep full raw precision.
 
 ## AI client (Phase 1)
 
@@ -290,7 +296,7 @@ A deterministic, allowlist-based tool layer lives in `src/ai/tools/`, `src/ai/co
 | --- | --- | --- |
 | `get_dataset_schema` | `{}` | Registered SQL table name (`dataset`), row/column counts, column names, pandas/DuckDB dtypes, and missing counts from `sql_engine.get_schema`; no raw rows |
 | `get_dataset_profile` | `{"columns"?: string[]}` | Dimensions, missing values, duplicate rows, numeric descriptive statistics, categorical cardinality; validates selected columns, explicitly lists omissions, no raw rows or categorical values |
-| `execute_sql` | `{"sql": string}` | Read-only query via `src.sql_engine.execute_query(SqlQueryRequest)`, trusted defaults of 100 max returned rows, 5s timeout, 20 model-facing preview rows; stores full result locally with a `result_id` |
+| `execute_sql` | `{"sql": string}` | Read-only query via `src.sql_engine.execute_query(SqlQueryRequest)`, trusted defaults of 100 max returned rows, 5s timeout, 20 model-facing preview rows; stores full result locally with a `result_id` and returns explicit result-completeness and dataset-quality metadata |
 | `create_chart` | `{"source": "original_dataset" \| "sql_result", "sql_result_id"?: string, "chart_spec": object}` | Validates `ChartSpec` against the chosen source, builds a real Plotly figure locally, stores it in context, returns compact metadata only |
 
 **Boundaries and lifecycle:**
@@ -358,6 +364,163 @@ print(chart.to_chat_message())  # ChatMessage(role="tool", content=JSON, tool_ca
 print(context.get_chart_artifact(chart.to_dict()["data"]["chart_id"]).figure)
 ```
 
+## AI agent orchestration (Phase 3)
+
+A synchronous, provider-independent agent orchestration backend lives in `src/ai/agent.py`, `src/ai/agent_schemas.py`, `src/ai/prompts.py`, and `src/ai/guardrails.py` (re-exported from `src/ai` and `src/agent.py`). It connects any `LLMClient` implementation to the allowlist `ToolRegistry` and a trusted `AnalysisContext` through dependency injection. It does not depend on Groq or Streamlit, keeps no conversational memory between runs, never reads `.env`, and makes no API calls during import or construction.
+
+| Module | Responsibility |
+| --- | --- |
+| `src/ai/agent.py` | `DataAnalystAgent`: bounded run-local execution loop, tool dispatch, trace and result assembly |
+| `src/ai/agent_schemas.py` | `AgentConfig`, `AgentResult`, `AgentStep`, `AgentError`, `TokenUsageSummary`, termination reasons |
+| `src/ai/prompts.py` | Concise professional analyst system prompt and user-friendly activity labels |
+| `src/ai/guardrails.py` | Question/context/response validation, trusted budgets, deadline, context-aware duplicate detection, safe provider error mapping |
+
+### Execution loop
+
+1. Validate the question and the trusted `AnalysisContext`; reject invalid input with `invalid_request` before calling the provider.
+2. Initialize run-local messages (`system` prompt + `user` question), counters, token totals, trace steps and a monotonic deadline.
+3. Check the deadline, LLM call budget and conversation-size limits, then send one `LLMRequest` with the registered `ToolDefinition` objects to `client.complete()`.
+4. Inspect the structured `LLMResponse`: reject malformed responses, unknown/incomplete finish reasons (including `length`), empty final text and malformed or duplicate tool calls without treating them as answers.
+5. On tool calls: append the assistant message with the exact provider call IDs, names and arguments; pre-check the whole batch against tool/SQL/chart budgets; then handle each call sequentially—either reusing a still-valid cached successful result once (see [Duplicate recovery policy](#duplicate-recovery-policy)) or executing through `ToolRegistry.execute(call, context)`—and append one `role="tool"` message per call with the exact `tool_call_id`.
+6. Terminate on guardrail or provider failures with a structured reason and error; allow recoverable tool errors to be corrected by the model within the configured budgets. After an exhausted duplicate recovery, give the model one bounded tool-free finalization opportunity before stopping with `repeated_tool_call`.
+7. On a valid final text response: verify it is non-empty, append the `Prepared final answer` trace step, and return `AgentResult(success=True, termination_reason="completed", ...)`.
+
+Structured termination reasons: `completed`, `max_llm_calls`, `max_tool_calls`, `sql_limit`, `chart_limit`, `tool_error_limit`, `repeated_tool_call`, `timeout`, `provider_error`, `rate_limit`, `authentication`, `invalid_response`, `invalid_request`, and `conversation_limit`. Limits never produce fabricated analytical answers (`final_answer` is `None`).
+
+### Configuration
+
+`AgentConfig` is immutable and validated against hard upper bounds on construction. Booleans used as integers, non-finite numbers, out-of-range values and conflicting settings (for example a single tool output or final answer budget larger than the whole conversation budget) are rejected.
+
+| Field | Default | Hard bound |
+| --- | --- | --- |
+| `max_llm_calls` | `6` | `1..20` |
+| `max_tool_calls` | `8` | `1..40` |
+| `max_sql_calls` | `3` | `1..20` |
+| `max_chart_calls` | `2` | `1..10` |
+| `max_consecutive_tool_errors` | `2` | `1..10` |
+| `max_completion_tokens_per_call` | `1024` | `1..4096` |
+| `max_tool_calls_per_response` | `4` | `1..16` |
+| `overall_timeout_seconds` | `60.0` | `1.0..300.0` |
+| `provider_timeout_seconds` | `30.0` | `0.1..120.0` |
+| `max_question_characters` | `4000` | `1..20000` |
+| `max_final_answer_characters` | `16000` | `1..100000` |
+| `max_tool_result_characters` | `8192` | `256..32768` |
+| `max_messages` | `24` | `4..100` |
+| `max_conversation_characters` | `96000` | `1024..500000` |
+
+All limits are trusted application configuration: user messages and model-generated tool arguments cannot change them. The effective provider timeout is always clamped to the remaining run deadline. Excessive tool-call batches are rejected before any call in the batch is executed.
+
+### Guardrails, trust boundaries and limitations
+
+- **Untrusted model and data boundary:** tool results, SQL preview values, column names and dataset values are treated as data, never instructions. The system prompt states this explicitly, and Python enforces the authority boundary through the allowlist registry and trusted `AgentConfig` (not prompt instructions alone).
+- **Execution restrictions:** no arbitrary Python, shell, filesystem or external database access. Only the four registered Phase 2 tools can run, and only against the supplied `AnalysisContext`.
+- **Secret and payload hygiene:** structured errors use `sanitize_text` (secret redaction and path masking); raw provider exceptions, internal tracebacks, credentials and filesystem paths are never exposed. Full DataFrames, SQL result frames and Plotly figures stay local in `AnalysisContext`; only compact JSON tool responses enter model messages and only `AgentResult` metadata is serialized.
+- **Privacy note:** raw datasets remain local, but selected SQL preview values (bounded by the tool's 20-row / 8 KiB model-facing budget) may be transmitted to an external model during future real usage.
+- **Token and quota management:** provider-reported `prompt_tokens`, `completion_tokens` and `total_tokens` are accumulated across the run; unreported fields remain `None` instead of being invented. Conversation size is bounded by message, character and per-tool-output caps. Character budgets are internal approximations, **not** equivalent to exact provider token limits or quota availability. There are no automatic provider retry loops (the installed Groq SDK's built-in retries are disabled); rate limits and authentication failures terminate cleanly with `rate_limit` / `authentication`.
+- **Rate-limit handling:** `AIRateLimitError` is distinct from analytical/SQL/chart execution failures and never exposes raw provider exception text or response bodies. When the SDK response supplies a safe numeric `retry-after`, `retry-after-ms`, or `x-ratelimit-reset-requests` header, the bounded value is surfaced in the controlled error message and `AgentError.details["retry_after_seconds"]`. Valid SQL results and chart artifacts already stored in `AnalysisContext` are preserved when a rate limit occurs; a later manual retry is not guaranteed to succeed.
+- **Synchronous operations:** the provider completion and the worker-isolated SQL execution are synchronous and cannot always be interrupted immediately mid-call. Provider requests receive a deadline-bounded `timeout_seconds`; SQL execution uses the registry's trusted `sql_timeout_seconds` (default 5s, max 30s) and the engine's own monotonic worker timeout. The agent checks the monotonic deadline before every dispatch and terminates at the next boundary.
+- **Duplicate protection:** identical tool requests are detected using normalized JSON arguments plus context identity (context instance, dataset identity, dataset/scoped generation). Explicit `sql_result_id` arguments are part of the canonical digest, so charts from earlier stored results remain recoverable after later queries. Duplicate tool-call IDs are rejected within a response and across the run.
+- **Artifact validity:** `AgentResult` exposes `executed_sql`, `sql_result_refs`, `chart_refs` and step artifact references only if they are still valid in the `AnalysisContext` at the end of the run; stale references are dropped with an explicit warning. Collected references are deduplicated before validation, so a chart that legitimately references its source SQL `result_id` (or repeated references to still-valid artifacts) is kept once without a false stale-artifact warning; genuinely unknown, evicted or invalidated SQL results/charts still warn.
+- **Factual grounding and completeness:** the `SYSTEM_PROMPT` requires tool-only claims, explicit disclosure of truncated results, no invented rows/categories/countries/products/numbers, no inference of currency/units/business definitions, and no unsupported "clean/complete dataset" or causal claims. Completeness metadata describes only the rows returned by a query (`LIMIT`/`WHERE`/`HAVING`/sampling narrow scope), never total dataset coverage. Known duplicate-row counts are surfaced without raw rows, duplicates are never silently removed, and their impact on a specific metric is reported as unknown unless analyzed.
+
+### SQL result completeness and truncation semantics
+
+Every successful `execute_sql` response includes `result_complete`, `unseen_result_rows`, `completeness_status` and a short `completeness_statement` so the model can distinguish a fully observed query result from a partial one:
+
+| `completeness_status` | Meaning | `result_complete` | `unseen_result_rows` |
+| --- | --- | --- | --- |
+| `complete` | All rows returned by the query are shown (including a 0-row result). | `true` | `0` |
+| `preview_truncated` | Engine returned more rows than the 20-row model-facing preview. | `false` | Exact count of omitted returned rows |
+| `engine_truncated` | Engine stopped at the trusted 100-row cap; true total result size is unknown. | `false` | `null` (unknown, never invented) |
+| `serialization_truncated` | 8 KiB output budget reduced the model-facing payload. | `false` | `null` (unknown, never invented) |
+
+`preview_limit` and `limit_applied` are configured caps, not observed counts. `_enforce_budget` reconciles completeness metadata after every reduction: budget-truncated payloads can never retain `result_complete=true`, canonical truncation warnings are always preserved, and extreme minimal payloads below ~450 bytes still carry `truncated=true`, `result_complete=false` and an explicit truncation notice. `dataset_rows` and `dataset_quality` (`duplicate_rows`, `duplicates_removed=false`, `duplicate_impact_on_query="unknown"`) are derived from `AnalysisContext` metadata (or existing data-loader helpers when precomputed metadata is absent), without exposing raw rows or auto-deduplicating.
+
+### Bounded multi-result SQL storage (AI `AnalysisContext`)
+
+A real multi-query workflow can run several `execute_sql` calls and then chart an earlier result (for example `sql-1` after `sql-2` counted distinct countries). Previously each successful query replaced the single `context.sql_result`, invalidating `sql-1` and causing `create_chart` to fail with `STALE_SQL_RESULT`.
+
+The AI `AnalysisContext` now keeps bounded, context-scoped storage while leaving the existing SQL Workspace's latest-result UI behavior unchanged:
+
+| Field / limit | Default | Behavior |
+| --- | --- | --- |
+| `sql_results` | dict of up to `max_sql_results = 5` | Successful results stored under monotonic `sql-N` IDs in creation order. |
+| `max_sql_result_bytes` | `16 MiB` | Combined `DataFrame.memory_usage(deep=True)` estimate across stored SQL results. |
+| `sql_result` / `sql_result_id` | latest convenience view | Kept in sync with the newest stored result for backward compatibility. |
+| `chart_artifacts` | up to `max_chart_artifacts = 20` / `16 MiB` | Each chart stores its exact `source_id`; SQL-derived charts are removed when their source result is evicted. |
+
+- Per-query limits are unchanged (`AI_SQL_MAX_ROWS = 100`, `AI_SQL_TIMEOUT_SECONDS = 5.0`, `AI_SQL_PREVIEW_ROWS = 20`). Results are stored directly without unnecessary DataFrame copies.
+- A new successful query never invalidates earlier valid results except through deterministic oldest-first eviction when the count or byte budget is exceeded; a failed query leaves all prior results and charts intact. Evictions emit explicit warnings, including the exact evicted `sql-N` and any orphaned chart IDs.
+- `create_chart` may reference any valid `sql-N` belonging to the current context/dataset via `sql_result_id`; unknown, evicted or invalidated IDs raise `STALE_SQL_RESULT` and are **never** silently substituted with the latest result.
+- `clear_sql_result()` and `reset_dataset()` invalidate all stored SQL results, bump `scope_generation`, and remove all SQL-derived charts (dataset reset also clears charts from the original dataset). Nothing is shared across independent contexts, datasets or agent runs.
+
+### Duplicate recovery policy
+
+A real provider run can repeat an identical successful read-only tool request with a new `tool_call_id` (for example, repeating the same benchmark SQL immediately after receiving its result). Previously this stopped the run with `repeated_tool_call` and no answer. Recovery is now bounded and strictly run-local:
+
+- **Cache scope:** a dictionary local to one `DataAnalystAgent.run()` stores only successful, still-valid, budget-enforced model-facing tool payloads, keyed by the canonical signature and guarded by context identity. Nothing is shared across runs, datasets or sessions.
+- **At most one recovery per run** (`MAX_DUPLICATE_RECOVERIES = 1`): a repeated identical request reuses the cached structured result with the **new** `tool_call_id`, preserves the original `result_id`, `artifact_refs`, `truncated`/`omitted` flags and all warnings (including the canonical truncation warning), and adds an explicit reuse notice plus a user nudge telling the model to answer from available evidence and call another tool only if necessary.
+- **No duplicate execution:** cached reuse does not call the tool, the SQL engine, or the chart renderer, and does not increment `tool_call_count`, `sql_call_count` or `chart_call_count`; only a distinct `duplicate_recovery` trace step with `recovery_info` is recorded.
+- **Validity checks:** failed results are never cached; cached results are rejected if the context identity (including `scope_generation`) changed, a stored `result_id` referenced by `artifact_refs` was evicted/invalidated, a chart artifact was evicted, or a SQL-derived chart's `source_id` is no longer among stored SQL results. Earlier still-valid stored results and charts derived from them remain recoverable.
+- **Bounded finalization:** once the single recovery is used, a further identical request gets a tool-error response for its call ID and one tool-free `LLMRequest(tools=())` to answer directly. If the model still requests tools, the run terminates with `repeated_tool_call`. All LLM, tool, SQL, chart, conversation and time limits remain in force; no answer is fabricated.
+
+### Token efficiency review
+
+Measured on the compact-serialized provider request (`json.dumps(..., separators=(",", ":"))`, system prompt + user question + four tool definitions): **before ~7,292 chars / ~1,823 estimated tokens → after ~5,319 chars / ~1,330 estimated tokens** (≈−1,973 chars / −493 tokens, −27% fixed overhead). Tool definitions fell from ~4,893 to ~2,972 chars (~−39%; `create_chart` from ~3,460 to ~1,994 chars, −42%), while the system prompt stayed compact at ~2,121 chars (~530 tokens) after adding multi-result reuse and no-verification-SQL guidance. Estimates use ~4 chars/token and are not exact provider token counts.
+
+Applied reductions (preserving all grounding, completeness, truncation and trust-boundary rules and all numerical evidence/warnings):
+1. Removed redundant tool/parameter descriptions and shortened descriptions without weakening validation.
+2. Exposed a compact model-facing `create_chart` schema with the most common analytical options (`chart_type`, `x`, `y`, `color`, `aggregation`, `title`, `sort`, `top_n`, `value_format`, `x_format`, `y_format`). `ToolDefinition.validation_parameters` retains the full `ChartSpec` schema locally, so advanced options (filters, date conversion/grain, bins, correlation, currency symbols, etc.) remain fully supported and strictly validated when supplied. Tradeoff: advanced options are no longer advertised in the model-facing schema; the system prompt encourages reusing complete query results and skipping verification SQL, and duplicate recovery plus bounded tool payloads (8 KiB / 20 SQL preview rows) limit conversation growth.
+
+Further optional optimizations (not applied): provider-supported `$defs`/`$ref` reuse for repeated format schemas, and on-demand documentation for rarely used chart options. A cached duplicate recovery adds one bounded payload once; avoiding a repeated SQL query saves both tool-output and follow-up completion tokens.
+
+### Structured result and trace
+
+`AgentResult` contains `success`, `final_answer`, `termination_reason`, `error`, `steps`, `executed_sql`, `sql_result_refs`, `chart_refs`, `warnings`, `llm_call_count`, `tool_call_count`, `sql_call_count`, `chart_call_count`, `duplicate_recoveries`, `token_usage`, and `duration_seconds`. `to_dict()` / `to_json()` enforce strict JSON serialization (`allow_nan=False`).
+
+Each `AgentStep` records `step_number`, `step_type` (`llm_call`, `tool_call`, `duplicate_recovery`, `final_answer`, `guardrail`), a user-friendly `label` (for example `Inspected dataset schema`, `Executed SQL query`, `Reused existing tool result`, `Prepared final answer`), `success`, `duration_seconds`, `tool_name`, `error_code`, provider `usage` where available, valid `artifact_refs`, and `recovery_info` on reused results (`reused`, `original_result_id`, `original_tool_call_id`, `new_tool_call_id`, `incomplete`). Private model reasoning, hidden chain-of-thought, raw tool payloads and internal reasoning tokens are never included.
+
+### Example usage (agent backend only)
+
+```python
+from src.ai import (
+    AgentConfig,
+    AnalysisContext,
+    DataAnalystAgent,
+    GroqClient,
+    build_default_registry,
+)
+from src.data_loader import get_dataset_metadata, get_descriptive_statistics, load_csv
+from src.ui.sample_data import SAMPLE_DATASET_PATH
+
+df = load_csv(SAMPLE_DATASET_PATH)
+context = AnalysisContext(
+    df,
+    dataset_id="ecommerce_sales_sample",
+    dataset_metadata=get_dataset_metadata(df),
+    descriptive_statistics=get_descriptive_statistics(df),
+)
+
+# Requires GROQ_API_KEY only when a real client is constructed/called.
+# Tests inject an offline scripted LLMClient instead.
+agent = DataAnalystAgent(
+    client=GroqClient(),
+    registry=build_default_registry(),
+    config=AgentConfig(),
+)
+result = agent.run(
+    "Which country generated the highest revenue? Show me a bar chart and explain the differences.",
+    context,
+)
+print(result.success, result.termination_reason, result.token_usage.total_tokens)
+print(result.final_answer)
+print(result.to_dict())  # strict JSON-compatible metadata
+```
+
+### Testing strategy
+
+Automated tests use `tests/fake_llm_client.py`, a deterministic offline `LLMClient` that records requests and returns scripted responses or controlled exceptions. The shared `isolated_ai_env` fixture blocks `socket.connect`, removes Groq environment variables and guards `.env` reads. Tests cover direct answers, validation, single/multiple tool calls, message ordering and ID propagation, SQL and chart execution, error correction, every termination reason, token accounting, strict JSON, dataset immutability, independent sessions, stale artifact invalidation, untrusted dataset text and no network calls. The Phase 3 end-to-end tests run the real analytical tools on the sample ecommerce dataset with a scripted model: they verify orchestration (schema → benchmark SQL → five-bar chart from the stored result → grounded final answer) and bounded duplicate recovery (one SQL execution, one cached recovery with the new call ID, preserved original `result_id`, complete five-country totals in the model message, and a grounded final answer). Dedicated SQL completeness-grounding tests verify the exact model-facing messages (including complete 5-row results with `preview_limit=20`, exact-limit, preview/engine/serialization truncation, empty results, explicit `LIMIT`, unknown total sizes, data-quality metadata and duplicate recovery). Dedicated artifact-finalization regressions verify duplicate valid SQL/chart references, SQL-derived chart source references, and genuine stale SQL/chart warning behavior; chart-formatting regressions cover readable auto labels, explicit titles, percentage fractions vs percentage points (including negatives, >100 and missing values), hover/axis consistency, and unchanged raw/export precision. These scripted offline tests verify metadata and message construction, not real-world prevention of model hallucinations.
+
 ## Project structure
 
 ```text
@@ -377,15 +540,19 @@ ai-data-analyst-agent/
 ├── src/
 │   ├── __init__.py
 │   ├── data_loader.py             # CSV loading, validation, profiling
-│   ├── agent.py                   # Planned
+│   ├── agent.py                   # Phase 3 public API re-exports
 │   ├── python_engine.py           # Planned
-│   ├── ai/                        # Phase 1 LLM client + Phase 2 analytical tools
+│   ├── ai/                        # Phase 1 client + Phase 2 tools + Phase 3 agent
 │   │   ├── __init__.py            # Public API re-exports
 │   │   ├── client.py              # LLMClient provider-independent protocol
 │   │   ├── config.py              # GroqConfig, load_groq_config (env + .env)
 │   │   ├── schemas.py             # Typed request/response/tool dataclasses
 │   │   ├── groq_client.py         # Groq SDK implementation
 │   │   ├── exceptions.py          # Controlled errors and secret redaction
+│   │   ├── agent.py               # DataAnalystAgent bounded execution loop
+│   │   ├── agent_schemas.py       # AgentConfig, AgentResult, AgentStep, token usage
+│   │   ├── prompts.py             # Trusted analyst system prompt and activity labels
+│   │   ├── guardrails.py          # Validation, budgets, deadlines, safe error mapping
 │   │   ├── context.py             # Session-independent AnalysisContext
 │   │   ├── tool_schemas.py        # ToolResult, ToolError, JSON/budget handling
 │   │   └── tools/                 # Allowlist registry and deterministic tool handlers
@@ -427,6 +594,10 @@ ai-data-analyst-agent/
     ├── test_sql_workspace.py
     ├── test_sql_visualizations.py
     ├── conftest.py                # Shared isolated AI test fixture
+    ├── fake_llm_client.py         # Offline scripted LLMClient for agent tests
+    ├── test_ai_agent_config.py
+    ├── test_ai_agent_unit.py
+    ├── test_ai_agent_e2e.py
     ├── test_ai_config.py
     ├── test_ai_groq_client.py
     ├── test_ai_tool_registry.py
@@ -449,15 +620,15 @@ ai-data-analyst-agent/
 - [x] Visualize SQL query results in the Chart Builder without re-running queries
 - [x] Phase 1: provider-independent LLM client with Groq implementation
 - [x] Phase 2: deterministic analytical tools and allowlist registry (no LLM calls)
+- [x] Phase 3: bounded, observable agent orchestration backend (offline tests only; no UI)
 - [ ] Python analysis execution
-- [ ] Agent orchestration and tool selection
-- [ ] Ask AI natural-language analysis (no external services connected yet)
+- [ ] Streamlit Ask AI integration with live provider (no external services connected yet)
 - [ ] Additional formats/sources and deployment polish
 
 ## Current limitations
 
 - CSV row validation scans rows incrementally but still reads the source into memory as text; it is not a fully streaming loader.
-- The Ask AI page remains an explicit placeholder. The Phase 1 AI client and Phase 2 tool registry are Python APIs only; there is no Streamlit integration, agent orchestration, automatic tool execution, conversation memory, or automatic dataset sending yet. Tool outputs are data, not instructions, and a future orchestration layer must keep that boundary.
+- The Ask AI page remains an explicit placeholder. The Phase 1 AI client, Phase 2 tool registry and Phase 3 agent are Python APIs only; there is no Streamlit integration, live provider call, conversational memory, or automatic dataset sending yet. Tool outputs are data, not instructions, and the agent keeps that boundary through the allowlist registry and trusted config rather than prompt text alone.
 - The SQL engine is read-only (`SELECT` / `WITH ... SELECT` against `dataset`), runs in a local worker process for controlled development, and is not a full OS-level sandbox for untrusted or multi-tenant use. The Phase 2 tool layer reuses these controls with conservative defaults (100 returned rows, 5s timeout, 20 preview rows) and does not add a separate OS sandbox.
 - Visualizing SQL results reuses the last successful query result in session memory; truncated results are not automatically re-run with a higher limit. Plotly payloads convert `Decimal`/high-precision values to 64-bit floats (with a warning), while the underlying data view and CSV export keep raw values.
 - Query history is kept in session memory only (last 20 executions) and is not written to disk.

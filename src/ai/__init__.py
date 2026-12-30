@@ -1,12 +1,21 @@
-"""AI package: provider-independent LLM client and deterministic analytical tools.
+"""AI package: provider-independent LLM client, tools and agent orchestration.
 
 Phase 1 provides a bounded chat-completion client. Phase 2 adds a local,
 allowlist-based tool registry, session-independent analysis context and four
-deterministic analytical tools. This package never executes tools automatically,
-never calls an LLM inside the tool layer, and never sends dataset contents to a
-provider.
+deterministic analytical tools. Phase 3 connects them with a bounded,
+observable, provider-independent ``DataAnalystAgent``. Constructing or importing
+this package never calls an LLM, executes tools automatically, or reads ``.env``.
 """
 
+from .agent import DataAnalystAgent
+from .agent_schemas import (
+    TERMINATION_REASONS,
+    AgentConfig,
+    AgentError,
+    AgentResult,
+    AgentStep,
+    TokenUsageSummary,
+)
 from .client import LLMClient
 from .config import (
     API_KEY_VAR,
@@ -21,6 +30,8 @@ from .context import (
     DEFAULT_MAX_ARTIFACT_BYTES,
     DEFAULT_MAX_CHART_ARTIFACTS,
     DEFAULT_MAX_CHART_DATA_ROWS,
+    DEFAULT_MAX_SQL_RESULT_BYTES,
+    DEFAULT_MAX_SQL_RESULTS,
     DEFAULT_MAX_TOTAL_ARTIFACT_BYTES,
     ORIGINAL_DATASET_SOURCE,
     SQL_RESULT_SOURCE,
@@ -74,6 +85,8 @@ __all__ = [
     "DEFAULT_MAX_ARTIFACT_BYTES",
     "DEFAULT_MAX_CHART_ARTIFACTS",
     "DEFAULT_MAX_CHART_DATA_ROWS",
+    "DEFAULT_MAX_SQL_RESULT_BYTES",
+    "DEFAULT_MAX_SQL_RESULTS",
     "DEFAULT_MAX_TOTAL_ARTIFACT_BYTES",
     "DEFAULT_MODEL",
     "DEFAULT_MODEL_OUTPUT_BUDGET_BYTES",
@@ -84,9 +97,16 @@ __all__ = [
     "AI_SQL_MAX_ROWS",
     "AI_SQL_PREVIEW_ROWS",
     "AI_SQL_TIMEOUT_SECONDS",
+    "TERMINATION_REASONS",
     "ORIGINAL_DATASET_SOURCE",
     "SQL_RESULT_SOURCE",
     "VALID_CHART_SOURCES",
+    "AgentConfig",
+    "AgentError",
+    "AgentResult",
+    "AgentStep",
+    "DataAnalystAgent",
+    "TokenUsageSummary",
     "AIAuthenticationError",
     "AIClientError",
     "AIConfigurationError",

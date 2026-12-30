@@ -48,6 +48,15 @@ class AIRateLimitError(AIClientError):
 
     code = "RATE_LIMIT"
 
+    def __init__(
+        self,
+        message: str = "Groq rate limit or free-tier quota exceeded. Wait before making another request.",
+        *,
+        retry_after_seconds: float | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
 
 class AITimeoutError(AIClientError):
     """Provider request timed out."""

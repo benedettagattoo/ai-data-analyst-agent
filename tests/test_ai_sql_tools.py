@@ -76,7 +76,7 @@ def test_sql_preview_limit_and_engine_truncation_are_reported(sample_context: An
     assert "rows_beyond_preview_limit" in data["omitted_information"]
 
 
-def test_sql_errors_invalidate_stale_result_and_charts(sample_context: AnalysisContext) -> None:
+def test_sql_errors_preserve_prior_results_and_charts(sample_context: AnalysisContext) -> None:
     registry = build_default_registry()
     first = registry.execute(call("execute_sql", json.dumps({"sql": COUNTRY_QUERY}), "call-1"), sample_context)
     assert first.success is True
@@ -102,9 +102,8 @@ def test_sql_errors_invalidate_stale_result_and_charts(sample_context: AnalysisC
     assert failed.error is not None
     assert isinstance(failed.error["code"], str)
     assert failed.error["message"]
-    assert sample_context.sql_result is None
-    assert sample_context.sql_result_id is None
-    assert len(sample_context.chart_artifacts) == 0
+    assert sample_context.sql_result_id == result_id
+    assert len(sample_context.chart_artifacts) == 1
     assert failed.to_dict()["data"] == {}
     assert "Traceback" not in failed.to_json()
     assert "/Users/" not in failed.to_json()
@@ -114,7 +113,7 @@ def test_sql_errors_invalidate_stale_result_and_charts(sample_context: AnalysisC
             "create_chart",
             json.dumps({
                 "source": "sql_result",
-                "sql_result_id": result_id,
+                "sql_result_id": "sql-999",
                 "chart_spec": {"chart_type": "bar", "x": "country", "y": "total_revenue", "aggregation": "none"},
             }),
             "call-stale",
@@ -126,7 +125,7 @@ def test_sql_errors_invalidate_stale_result_and_charts(sample_context: AnalysisC
     assert stale.error["code"] == "STALE_SQL_RESULT"
 
 
-def test_successful_replacement_invalidates_old_sql_result_id(sample_context: AnalysisContext) -> None:
+def test_successful_query_preserves_earlier_sql_result_id(sample_context: AnalysisContext) -> None:
     registry = build_default_registry()
     first = registry.execute(call("execute_sql", json.dumps({"sql": COUNTRY_QUERY})), sample_context)
     old_id = first.to_dict()["data"]["result_id"]
@@ -135,7 +134,8 @@ def test_successful_replacement_invalidates_old_sql_result_id(sample_context: An
     new_id = second.to_dict()["data"]["result_id"]
     assert new_id != old_id
     assert sample_context.sql_result_id == new_id
-    stale = registry.execute(
+    assert sample_context.sql_result_ids == (old_id, new_id)
+    earlier = registry.execute(
         call(
             "create_chart",
             json.dumps({
@@ -146,9 +146,8 @@ def test_successful_replacement_invalidates_old_sql_result_id(sample_context: An
         ),
         sample_context,
     )
-    assert stale.success is False
-    assert stale.error is not None
-    assert stale.error["code"] == "STALE_SQL_RESULT"
+    assert earlier.success is True
+    assert earlier.to_dict()["data"]["source_id"] == old_id
 
 
 @pytest.mark.parametrize(

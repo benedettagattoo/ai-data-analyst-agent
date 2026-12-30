@@ -115,7 +115,7 @@ def test_all_figures_are_json_serializable(spec: dict[str, object]) -> None:
 @pytest.mark.parametrize(
     ("spec", "expected_fragment"),
     [
-        ({"chart_type": "bar", "x": "grp", "y": "val", "aggregation": "sum"}, "Total val by grp"),
+        ({"chart_type": "bar", "x": "grp", "y": "val", "aggregation": "sum"}, "Total Val by Grp"),
         (
             {
                 "chart_type": "line",
@@ -125,18 +125,18 @@ def test_all_figures_are_json_serializable(spec: dict[str, object]) -> None:
                 "aggregation": "mean",
                 "time_grain": "month",
             },
-            "Average val over date (monthly)",
+            "Average Val over Date (monthly)",
         ),
-        ({"chart_type": "histogram", "x": "val", "bins": 4}, "Distribution of val"),
-        ({"chart_type": "scatter", "x": "val", "y": "other"}, "other vs val"),
-        ({"chart_type": "box", "x": "grp", "y": "val"}, "Distribution of val by grp"),
+        ({"chart_type": "histogram", "x": "val", "bins": 4}, "Distribution of Val"),
+        ({"chart_type": "scatter", "x": "val", "y": "other"}, "Other vs Val"),
+        ({"chart_type": "box", "x": "grp", "y": "val"}, "Distribution of Val by Grp"),
         (
             {"chart_type": "correlation_heatmap", "columns": ["val", "other"]},
             "Pearson correlation matrix",
         ),
         (
             {"chart_type": "donut", "x": "label", "y": "val", "aggregation": "sum"},
-            "Total val share by label",
+            "Total Val share by Label",
         ),
     ],
 )

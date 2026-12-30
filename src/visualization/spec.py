@@ -51,7 +51,7 @@ FILTER_KINDS = (
 MISSING_FILTER_MODES = ("only_missing", "only_non_missing")
 CORR_METHODS = ("pearson",)
 DATE_INVALID_POLICIES = ("coerce_drop", "raise")
-VALUE_FORMATS = ("auto", "integer", "decimal", "percentage", "currency")
+VALUE_FORMATS = ("auto", "integer", "decimal", "percentage", "percentage_points", "currency")
 
 # Aggregations that require a numeric metric (boolean is intentionally excluded).
 NUMERIC_AGGREGATIONS = ("sum", "mean", "median", "min", "max")
@@ -281,17 +281,18 @@ class NumericFormat:
     """Optional display-only formatting for a numeric chart value.
 
     Attributes:
-        kind: ``auto`` (default), ``integer``, ``decimal``, ``percentage``, or
-            ``currency``.
+        kind: ``auto`` (default), ``integer``, ``decimal``, ``percentage``,
+            ``percentage_points``, or ``currency``.
         precision: Explicit decimal places. Defaults are 0 for integer, 2 for
-            decimal/currency, 1 for percentage, and auto for ``auto``.
+            decimal/currency/percentage kinds, and compact for ``auto``.
         currency_symbol: Symbol shown for ``currency`` formatting. It is never
             inferred from a column name; an empty symbol means no prefix.
 
     Percentage semantics:
-        Percentage formatting treats the underlying value as a fraction, so
-        ``0.10`` is displayed as ``10.0%``. Values are never multiplied or
-        otherwise changed in the data sent to Plotly.
+        ``percentage`` treats the underlying value as a fraction (``0.10`` ->
+        ``10.00%``); ``percentage_points`` treats it as already scaled to
+        percentage points (``34.2724`` -> ``34.27%``). No value is multiplied
+        or otherwise changed in the data sent to Plotly.
     """
 
     kind: str = "auto"

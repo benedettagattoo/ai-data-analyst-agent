@@ -173,7 +173,8 @@ class ToolRegistry:
             raise ToolError("INVALID_ARGUMENTS", "Tool arguments must be a JSON object.")
 
         _validate_json_tree(parsed, depth=1, path="arguments")
-        _validate_against_schema(parsed, entry.definition.parameters, path="arguments")
+        validation_schema = entry.definition.validation_parameters or entry.definition.parameters
+        _validate_against_schema(parsed, validation_schema, path="arguments")
         return dict(parsed)
 
     def execute(self, tool_call: ToolCall, context: AnalysisContext, /) -> ToolResult:
@@ -373,9 +374,11 @@ def _validate_value(value: Any, schema: Mapping[str, Any], *, path: str) -> None
             for index, item in enumerate(value):
                 _validate_value(item, items_schema, path=f"{path}[{index}]")
     if isinstance(value, dict) and isinstance(schema.get("properties"), Mapping):
+        # Nullable object schemas declare type=["object", "null"], but a dict
+        # value is definitively an object here.
         _validate_against_schema(
             value,
-            {"type": "object", **schema},
+            {**schema, "type": "object"},
             path=path,
         )
 

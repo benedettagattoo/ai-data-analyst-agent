@@ -32,6 +32,7 @@ from src.visualization.style import (
     category_colors,
     display_label,
     format_value,
+    humanize_identifier,
     is_missing,
     json_safe,
     rgba,
@@ -236,27 +237,32 @@ def _labels(
     return [display_label(value, missing_label=missing_label) for value in series.tolist()]
 
 
+def _display_name(name: str) -> str:
+    """Human-readable label for a technical identifier (display only)."""
+    return humanize_identifier(name)
+
+
 def _metric_label(spec: ChartSpec) -> str:
     aggregation = spec.aggregation or "count_rows"
     if aggregation == "none":
-        return spec.y or "Value"
+        return _display_name(spec.y) if spec.y else "Value"
     title = AGGREGATION_TITLES.get(aggregation, aggregation.replace("_", " ").title())
     if aggregation == "count_rows":
         return "Rows"
     if spec.y:
-        return f"{title} of {spec.y}"
+        return f"{title} of {_display_name(spec.y)}"
     return title
 
 
 def _title_metric(spec: ChartSpec) -> str:
     aggregation = spec.aggregation or "count_rows"
     if aggregation == "none":
-        return spec.y or "Value"
+        return _display_name(spec.y) if spec.y else "Value"
     title = AGGREGATION_TITLES.get(aggregation, aggregation.replace("_", " ").title())
     if aggregation == "count_rows":
         return title
     if spec.y:
-        return f"{title} {spec.y}"
+        return f"{title} {_display_name(spec.y)}"
     return title
 
 
@@ -407,9 +413,11 @@ def _build_bar(prepared: PreparedChartData) -> go.Figure:
         color_palette = {}
 
     metric = _metric_label(spec)
-    title = f"{_top_prefix(spec)}{_title_metric(spec)} by {x_column}"
-    if color_column:
-        title += f", split by {color_column}"
+    x_display = _display_name(x_column)
+    color_display = _display_name(color_column) if color_column else None
+    title = spec.title or f"{_top_prefix(spec)}{_title_metric(spec)} by {x_display}"
+    if spec.title is None and color_column:
+        title += f", split by {color_display}"
 
     show_text = len(categories) <= 18 and len(color_groups) <= 3
     traces: list[go.Bar] = []
@@ -430,7 +438,7 @@ def _build_bar(prepared: PreparedChartData) -> go.Figure:
         if color_column:
             hovertemplate = (
                 "<b>%{customdata[0]}</b><br>"
-                f"{color_column}: %{{customdata[1]}}<br>"
+                f"{color_display}: %{{customdata[1]}}<br>"
                 f"{metric}: %{{customdata[3]}}<extra></extra>"
             )
             name = group
@@ -463,14 +471,14 @@ def _build_bar(prepared: PreparedChartData) -> go.Figure:
 
     layout = base_layout(
         title,
-        x_title=x_column,
+        x_title=x_display,
         y_title=metric,
         showlegend=bool(color_column),
-        legend_title=color_column,
+        legend_title=color_display,
         barmode="group",
     )
     layout["xaxis"] = axis_layout(
-        x_column,
+        x_display,
         axis_type="category",
         category_order="array",
         category_array=categories,
@@ -522,6 +530,8 @@ def _build_line(prepared: PreparedChartData) -> go.Figure:
 
     color_palette = category_colors([label for _, label in color_pairs])
     metric = _metric_label(spec)
+    x_display = _display_name(x_column)
+    color_display = _display_name(color_column) if color_column else None
     grain = spec.time_grain
     if grain:
         grain_label = {
@@ -531,11 +541,13 @@ def _build_line(prepared: PreparedChartData) -> go.Figure:
             "quarter": "quarterly",
             "year": "yearly",
         }[grain]
-        title = f"{_title_metric(spec)} over {x_column} ({grain_label})"
+        title = f"{_title_metric(spec)} over {x_display} ({grain_label})"
         period_index = _period_index(data[x_column], grain)
     else:
-        title = f"{_title_metric(spec)} over {x_column}"
+        title = f"{_title_metric(spec)} over {x_display}"
         period_index = None
+    if spec.title is not None:
+        title = spec.title
 
     traces: list[go.Scatter] = []
     for _, color_label in color_pairs:
@@ -579,7 +591,7 @@ def _build_line(prepared: PreparedChartData) -> go.Figure:
         if color_column:
             hovertemplate = (
                 "<b>%{customdata[0]}</b><br>"
-                f"{color_column}: %{{customdata[1]}}<br>"
+                f"{color_display}: %{{customdata[1]}}<br>"
                 f"{metric}: %{{customdata[2]}}<extra></extra>"
             )
             name = color_label
@@ -606,15 +618,15 @@ def _build_line(prepared: PreparedChartData) -> go.Figure:
 
     layout = base_layout(
         title,
-        x_title=x_column,
+        x_title=x_display,
         y_title=metric,
         showlegend=bool(color_column),
-        legend_title=color_column,
+        legend_title=color_display,
         hovermode="x unified",
     )
     if grain is not None:
         xaxis = axis_layout(
-            x_column,
+            x_display,
             axis_type="date",
             tickformat=PERIOD_TICK_FORMATS.get(grain),
         )
@@ -622,9 +634,9 @@ def _build_line(prepared: PreparedChartData) -> go.Figure:
             xaxis["tickvals"] = list(period_index)
             xaxis["ticktext"] = [_period_label(value, grain) for value in period_index]
     elif is_datetime64_any_dtype(data[x_column].dtype):
-        xaxis = axis_layout(x_column, axis_type="date")
+        xaxis = axis_layout(x_display, axis_type="date")
     else:
-        xaxis = axis_layout(x_column)
+        xaxis = axis_layout(x_display)
     layout["xaxis"] = xaxis
     layout["yaxis"] = axis_layout(metric, **tick_format(spec.value_format))
 
@@ -680,12 +692,14 @@ def _build_histogram(prepared: PreparedChartData) -> go.Figure:
         marker={"color": PALETTE["indigo"], "line": {"width": 0}, "opacity": 0.9},
     )
 
+    x_display = _display_name(x_column)
+    title = spec.title or f"Distribution of {x_display}"
     layout = base_layout(
-        f"Distribution of {x_column}",
-        x_title=x_column,
+        title,
+        x_title=x_display,
         y_title="Frequency",
     )
-    layout["xaxis"] = axis_layout(x_column, axis_type="category")
+    layout["xaxis"] = axis_layout(x_display, axis_type="category")
     if len(records) > 12:
         layout["xaxis"]["tickangle"] = -35
     layout["yaxis"] = axis_layout("Frequency")
@@ -728,6 +742,9 @@ def _build_scatter(prepared: PreparedChartData) -> go.Figure:
         color_pairs = [(None, "")]
 
     color_palette = category_colors([label for _, label in color_pairs])
+    x_display = _display_name(x_column)
+    y_display = _display_name(y_column)
+    color_display = _display_name(color_column) if color_column else None
     traces: list[go.Scattergl] = []
     for _, color_label in color_pairs:
         if color_column:
@@ -750,17 +767,17 @@ def _build_scatter(prepared: PreparedChartData) -> go.Figure:
         color = color_palette.get(color_label, PALETTE["indigo"])
         if color_column:
             hovertemplate = (
-                f"{x_column}: %{{customdata[0]}}<br>"
-                f"{y_column}: %{{customdata[1]}}<br>"
-                f"{color_column}: %{{customdata[2]}}<extra></extra>"
+                f"{x_display}: %{{customdata[0]}}<br>"
+                f"{y_display}: %{{customdata[1]}}<br>"
+                f"{color_display}: %{{customdata[2]}}<extra></extra>"
             )
             name = color_label
         else:
             hovertemplate = (
-                f"{x_column}: %{{customdata[0]}}<br>"
-                f"{y_column}: %{{customdata[1]}}<extra></extra>"
+                f"{x_display}: %{{customdata[0]}}<br>"
+                f"{y_display}: %{{customdata[1]}}<extra></extra>"
             )
-            name = f"{y_column} vs {x_column}"
+            name = f"{y_display} vs {x_display}"
 
         traces.append(
             go.Scattergl(
@@ -779,15 +796,17 @@ def _build_scatter(prepared: PreparedChartData) -> go.Figure:
             )
         )
 
-    title = f"{y_column} vs {x_column}"
+    title = f"{y_display} vs {x_display}"
     if color_column:
-        title += f", colored by {color_column}"
+        title += f", colored by {color_display}"
+    if spec.title is not None:
+        title = spec.title
     layout = base_layout(
         title,
-        x_title=x_column,
-        y_title=y_column,
+        x_title=x_display,
+        y_title=y_display,
         showlegend=bool(color_column),
-        legend_title=color_column,
+        legend_title=color_display,
     )
     layout["xaxis"].update(tick_format(spec.x_format))
     layout["yaxis"].update(tick_format(spec.y_format))
@@ -845,12 +864,16 @@ def _build_box(prepared: PreparedChartData) -> go.Figure:
     color_categories = list(dict.fromkeys(color_labels)) if color_column else []
     color_palette = category_colors(color_categories or x_categories)
 
-    metric = _metric_label(spec)
-    title = f"Distribution of {y_column}"
+    x_display = _display_name(x_column) if x_column else None
+    y_display = _display_name(y_column)
+    color_display = _display_name(color_column) if color_column else None
+    title = f"Distribution of {y_display}"
     if x_column:
-        title += f" by {x_column}"
+        title += f" by {x_display}"
     if color_column:
-        title += f", split by {color_column}"
+        title += f", split by {color_display}"
+    if spec.title is not None:
+        title = spec.title
 
     traces: list[go.Box] = []
     if x_column and color_column:
@@ -866,6 +889,7 @@ def _build_box(prepared: PreparedChartData) -> go.Figure:
                     _box_trace(
                         subset,
                         y_column=y_column,
+                        y_label=y_display,
                         x_value=x_label,
                         name=f"{x_label} / {color_label}",
                         color=color_palette[color_label],
@@ -880,6 +904,7 @@ def _build_box(prepared: PreparedChartData) -> go.Figure:
                 _box_trace(
                     subset,
                     y_column=y_column,
+                    y_label=y_display,
                     x_value=x_label,
                     name=x_label,
                     color=color_palette[x_label],
@@ -895,6 +920,7 @@ def _build_box(prepared: PreparedChartData) -> go.Figure:
                 _box_trace(
                     subset,
                     y_column=y_column,
+                    y_label=y_display,
                     x_value=None,
                     name=color_label,
                     color=color_palette[color_label],
@@ -907,8 +933,9 @@ def _build_box(prepared: PreparedChartData) -> go.Figure:
             _box_trace(
                 data,
                 y_column=y_column,
+                y_label=y_display,
                 x_value=None,
-                name=y_column,
+                name=y_display,
                 color=PALETTE["indigo"],
                 numeric_format=spec.y_format,
             )
@@ -916,15 +943,15 @@ def _build_box(prepared: PreparedChartData) -> go.Figure:
 
     layout = base_layout(
         title,
-        x_title=x_column,
-        y_title=y_column,
+        x_title=x_display,
+        y_title=y_display,
         showlegend=bool(color_column),
-        legend_title=color_column,
+        legend_title=color_display,
     )
     layout["yaxis"].update(tick_format(spec.y_format))
     if x_column:
         layout["xaxis"] = axis_layout(
-            x_column,
+            x_display,
             axis_type="category",
             category_order="array",
             category_array=x_categories,
@@ -943,6 +970,7 @@ def _box_trace(
     data: pd.DataFrame,
     *,
     y_column: str,
+    y_label: str,
     x_value: str | None,
     name: str,
     color: str,
@@ -954,10 +982,10 @@ def _box_trace(
     formatted = [format_value(value, numeric_format) for value in data[y_column]]
     if x_value is not None:
         hovertemplate = (
-            f"<b>%{{x}}</b><br>{y_column}: %{{customdata}}<extra></extra>"
+            f"<b>%{{x}}</b><br>{y_label}: %{{customdata}}<extra></extra>"
         )
     else:
-        hovertemplate = f"<b>{name}</b><br>{y_column}: %{{customdata}}<extra></extra>"
+        hovertemplate = f"<b>{name}</b><br>{y_label}: %{{customdata}}<extra></extra>"
     return go.Box(
         x=x_values,
         y=values,
@@ -991,14 +1019,17 @@ def _build_correlation(prepared: PreparedChartData) -> go.Figure:
     else:  # pragma: no cover - validated above.
         raise ValueError("Correlation heatmap prepared data has no columns.")
 
+    display_columns = [_display_name(column) for column in columns]
     z: list[list[float | None]] = []
     text: list[list[str]] = []
     customdata: list[list[list[str]]] = []
-    for row_name in columns:
+    for row_name, row_display in zip(columns, display_columns, strict=True):
         z_row: list[float | None] = []
         text_row: list[str] = []
         custom_row: list[list[str]] = []
-        for column_name in columns:
+        for column_name, column_display in zip(
+            columns, display_columns, strict=True
+        ):
             value = matrix.at[row_name, column_name]
             missing = is_missing(value)
             number = None if missing else float(value)
@@ -1006,7 +1037,7 @@ def _build_correlation(prepared: PreparedChartData) -> go.Figure:
             z_row.append(number)
             text_row.append(display)
             custom_row.append(
-                [row_name, column_name, "undefined" if missing else display]
+                [row_display, column_display, "undefined" if missing else display]
             )
         z.append(z_row)
         text.append(text_row)
@@ -1014,8 +1045,8 @@ def _build_correlation(prepared: PreparedChartData) -> go.Figure:
 
     trace = go.Heatmap(
         z=z,
-        x=columns,
-        y=columns,
+        x=display_columns,
+        y=display_columns,
         colorscale=list(DIVERGING_COLORSCALE),
         zmin=-1.0,
         zmax=1.0,
@@ -1036,7 +1067,7 @@ def _build_correlation(prepared: PreparedChartData) -> go.Figure:
         },
     )
 
-    layout = base_layout("Pearson correlation matrix", height=560)
+    layout = base_layout(spec.title or "Pearson correlation matrix", height=560)
     layout["xaxis"] = axis_layout(None, axis_type="category", tickangle=-30)
     layout["yaxis"] = axis_layout(
         None,
@@ -1085,7 +1116,7 @@ def _build_donut(prepared: PreparedChartData) -> go.Figure:
 
     color_palette = category_colors(labels)
     metric = _title_metric(spec)
-    title = f"{_top_prefix(spec)}{metric} share by {x_column}"
+    title = spec.title or f"{_top_prefix(spec)}{metric} share by {_display_name(x_column)}"
     formatted_values = [format_value(value, spec.value_format) for value in values]
 
     trace = go.Pie(
