@@ -143,7 +143,7 @@ def test_navigation_places_sql_workspace_between_visualizations_and_ask_ai() -> 
     ]
     assert "nth-child(6)" in GLOBAL_CSS
     assert "nth-child(7)" in GLOBAL_CSS
-    assert 'content: "Coming soon"' in GLOBAL_CSS
+    assert 'content: "Coming soon"' not in GLOBAL_CSS
 
 
 def test_quote_identifier_escapes_special_characters() -> None:

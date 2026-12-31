@@ -8,6 +8,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import pandas as pd
+
+from src.visualization.validation import is_numeric_measure_series
+
 from ..context import ORIGINAL_DATASET_SOURCE, SQL_RESULT_SOURCE, VALID_CHART_SOURCES, AnalysisContext
 from ..schemas import ToolDefinition
 from ..tool_schemas import ToolError, ToolExecutionData, sanitize_text
@@ -91,6 +95,18 @@ CHART_SPEC_PROPERTIES: dict[str, Any] = {
     "y_format": _FORMAT_SCHEMA,
 }
 
+# Analytical bar/line/donut charts must state both the metric and its semantics.
+# Other chart types have their own explicit column requirements.
+_REQUIRED_CHART_FIELDS: dict[str, tuple[str, ...]] = {
+    "bar": ("x", "y", "aggregation"),
+    "line": ("x", "y", "aggregation"),
+    "donut": ("x", "y", "aggregation"),
+    "histogram": ("x",),
+    "scatter": ("x", "y"),
+    "box": ("y",),
+    "correlation_heatmap": ("columns",),
+}
+
 _FULL_CREATE_CHART_PARAMETERS = {
     "type": "object",
     "properties": {
@@ -108,14 +124,15 @@ _FULL_CREATE_CHART_PARAMETERS = {
 }
 
 # Model-facing compact schema: common analytical options. Validation still uses
-# the full ChartSpec schema (``validation_parameters``) so advanced options
-# (filters, date handling, bins, correlation, etc.) remain fully supported and
-# strictly validated when supplied.
+# the full ChartSpec schema (``validation_parameters``) plus strict analytical
+# checks in ``create_chart_tool``; advanced options (filters, date handling,
+# bins, correlation, etc.) remain supported and strictly validated when supplied.
 CREATE_CHART_DEFINITION = ToolDefinition(
     name="create_chart",
     description=(
-        "Render a Plotly chart from 'original_dataset' or an execute_sql result_id; "
-        "use aggregation='none' for aggregated SQL metrics."
+        "Plot from 'original_dataset' or a SQL result_id. Bar/line/donut require x, y, "
+        "aggregation ('none'=SQL metric, 'count_rows'=row count) and sort "
+        "('none' keeps SQL row order, 'y_desc'/'y_asc' ranks by y)."
     ),
     parameters={
         "type": "object",
@@ -137,7 +154,7 @@ CREATE_CHART_DEFINITION = ToolDefinition(
                     "x_format": _MODEL_FORMAT_SCHEMA,
                     "y_format": _MODEL_FORMAT_SCHEMA,
                 },
-                "required": ["chart_type"],
+                "required": ["chart_type", "x", "y", "aggregation"],
                 "additionalProperties": False,
             },
         },
@@ -146,6 +163,64 @@ CREATE_CHART_DEFINITION = ToolDefinition(
     },
     validation_parameters=_FULL_CREATE_CHART_PARAMETERS,
 )
+
+
+def _numeric_columns(df: pd.DataFrame) -> list[str]:
+    return [str(column) for column in df.columns if is_numeric_measure_series(df[column])]
+
+
+def _validate_analytical_chart(spec_dict: dict[str, Any], df: pd.DataFrame) -> None:
+    """Require an explicit, unambiguous metric and aggregation semantics.
+
+    The visualization engine intentionally defaults bar/donut charts without a
+    metric to ``count_rows`` for manual UI use. AI-generated charts must never
+    silently substitute a row count for the requested measure; a missing or
+    ambiguous metric is a recoverable tool error instead.
+    """
+    chart_type = spec_dict.get("chart_type")
+    if chart_type in {"bar", "line", "donut"} and spec_dict.get("aggregation") == "count_rows":
+        required = ("x", "aggregation")
+    else:
+        required = _REQUIRED_CHART_FIELDS.get(chart_type, ())
+    missing = [field for field in required if spec_dict.get(field) is None]
+    if missing:
+        numeric_columns = _numeric_columns(df)
+        ambiguity = (
+            f" Available numeric columns: "
+            f"{', '.join(repr(sanitize_text(column, max_length=120)) for column in numeric_columns)}."
+            if "y" in missing and len(numeric_columns) > 1
+            else ""
+        )
+        code = "AMBIGUOUS_CHART_METRIC" if ambiguity else "MISSING_CHART_METRIC"
+        raise ToolError(
+            code,
+            f"{chart_type} chart requires explicit {', '.join(repr(field) for field in missing)}.{ambiguity} "
+            "Specify the exact metric column and aggregation ('none' for already-calculated "
+            "SQL metrics, or 'count_rows' to count rows); do not omit or guess them.",
+        )
+
+    y = spec_dict.get("y")
+    aggregation = spec_dict.get("aggregation")
+    if aggregation == "count_rows":
+        if y is not None:
+            raise ToolError(
+                "INVALID_CHART_SPEC",
+                "aggregation='count_rows' counts rows and must not specify 'y'; "
+                "omit 'y' or choose a metric aggregation.",
+            )
+        return
+
+    if chart_type not in {"bar", "line", "donut"} or y is None or y not in df.columns:
+        return  # Handled by ChartSpec/visualization validation.
+    if aggregation in {"count_non_null", "nunique"}:
+        return
+
+    if not is_numeric_measure_series(df[y]):
+        raise ToolError(
+            "INVALID_CHART_SPEC",
+            f"Metric column '{sanitize_text(str(y), max_length=120)}' is not numeric; "
+            "choose a numeric metric column or aggregation='count_rows'.",
+        )
 
 
 def create_chart_tool(args: dict[str, Any], context: AnalysisContext) -> ToolExecutionData:
@@ -185,6 +260,7 @@ def create_chart_tool(args: dict[str, Any], context: AnalysisContext) -> ToolExe
         metadata = context.dataset_metadata
         source_id = context.dataset_id
 
+    _validate_analytical_chart(spec_dict, df)
     try:
         spec = ChartSpec.from_dict(spec_dict)
         figure, prepared = build_chart(df, spec, dataset_metadata=metadata)
@@ -229,6 +305,21 @@ def create_chart_tool(args: dict[str, Any], context: AnalysisContext) -> ToolExe
     if source == SQL_RESULT_SOURCE and result_id:
         artifact_refs["result_id"] = result_id
 
+    resolved_config = {
+        "chart_type": applied.chart_type,
+        "source": source,
+        "source_id": source_id,
+        "x": applied.x,
+        "y": applied.y,
+        "aggregation": applied.aggregation,
+        "sort": applied.sort,
+        "value_format": None if applied.value_format is None else {
+            "kind": applied.value_format.kind,
+            "precision": applied.value_format.precision,
+        },
+        "plotted_row_count": int(len(prepared.data)),
+    }
+
     return ToolExecutionData(
         data={
             "chart_id": chart_id,
@@ -237,6 +328,7 @@ def create_chart_tool(args: dict[str, Any], context: AnalysisContext) -> ToolExe
             "source": source,
             "source_id": source_id,
             "selected_columns": selected_columns,
+            "resolved_config": resolved_config,
             "plotted_row_count": int(len(prepared.data)),
             "preparation_warnings": warnings,
             "truncation": {

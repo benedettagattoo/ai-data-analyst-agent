@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from src.data_loader import get_dataset_metadata, get_descriptive_statistics, load_csv
+from src.ui.ai_state import initialize_ask_ai_state, reset_ask_ai_state
 from src.sql_engine import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_SECONDS
 from src.ui.sample_data import (
     SAMPLE_DATASET_NAME,
@@ -104,6 +105,7 @@ def initialize_state() -> None:
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
+    initialize_ask_ai_state()
 
 
 def reset_sql_state() -> None:
@@ -133,6 +135,7 @@ def clear_dataset_state(*, reset_page: bool = True) -> None:
     st.session_state["dataset_generation"] = int(st.session_state.get("dataset_generation", 0)) + 1
     reset_visualization_state()
     reset_sql_state()
+    reset_ask_ai_state()
     st.session_state["viz_pending_reset"] = True
     if reset_page:
         st.session_state["current_page"] = "Overview"
@@ -196,6 +199,7 @@ def set_active_dataset(payload: DatasetPayload, *, notice: str | None = None) ->
     st.session_state["dataset_generation"] = int(st.session_state.get("dataset_generation", 0)) + 1
     reset_visualization_state()
     reset_sql_state()
+    reset_ask_ai_state()
     st.session_state["viz_pending_reset"] = True
 
 

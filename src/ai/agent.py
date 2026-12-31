@@ -33,6 +33,7 @@ from .agent_schemas import (
     TokenUsageSummary,
 )
 from .client import LLMClient
+from .context_optimization import ONE_SHOT_INSPECTION_TOOLS, compact_tool_message, select_tools
 from .context import AnalysisContext, SQL_RESULT_SOURCE
 from .guardrails import (
     CHART_TOOL_NAME,
@@ -122,6 +123,8 @@ class DataAnalystAgent:
         # Store the exact budget-enforced model-facing payload alongside the
         # original result so reuse preserves all truncation warnings/omissions.
         successful_cache: dict[str, tuple[str, ToolResult, dict[str, Any]]] = {}
+        completed_inspection_tools: set[str] = set()
+        dataset_metadata_sent = False
         finalization_used = False
 
         def add_step(
@@ -509,7 +512,9 @@ class DataAnalystAgent:
         messages.append(ChatMessage(role="user", content=clean_question))
 
         while True:
-            response, tool_calls = request_model(tools=self.definitions)
+            response, tool_calls = request_model(
+                tools=select_tools(self.definitions, completed_tools=completed_inspection_tools)
+            )
 
             if tool_calls:
                 # Preserve exact provider tool call IDs, names and arguments.
@@ -565,13 +570,24 @@ class DataAnalystAgent:
                         tool_result = self._execute_tool(call, context)
                         cache_successful_result(signature, tool_result)
 
+                    include_dataset_metadata = False
+                    if call.name == SQL_TOOL_NAME and tool_result.success and (
+                        not dataset_metadata_sent or "reuse_notice" in tool_result.data
+                    ):
+                        include_dataset_metadata = True
+                        dataset_metadata_sent = True
                     messages.append(
                         ChatMessage(
                             role="tool",
-                            content=tool_result.to_json(),
+                            content=compact_tool_message(
+                                tool_result.to_dict(),
+                                include_dataset_metadata=include_dataset_metadata,
+                            ),
                             tool_call_id=call.id,
                         )
                     )
+                    if tool_result.success and call.name in ONE_SHOT_INSPECTION_TOOLS:
+                        completed_inspection_tools.add(call.name)
                     if recovered is None:
                         refs = {
                             key: value

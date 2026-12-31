@@ -220,19 +220,6 @@ button[data-testid="stBaseButton-primary"]:disabled {{
 }}
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(7) label[data-testid="stRadioOption"]::before {{ content: "✦"; }}
 
-[data-testid="stSidebar"] [data-testid="stRadioGroup"] > div:nth-child(7) label[data-testid="stRadioOption"]::after {{
-  content: "Coming soon";
-  margin-left: auto;
-  padding: 0.12rem 0.4rem;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.16);
-  color: #CBD5E1;
-  font-size: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: none;
-}}
-
 [data-testid="stSidebar"] label[data-testid="stRadioOption"]:hover {{
   background: var(--ada-sidebar-secondary);
   color: #FFFFFF;
@@ -241,10 +228,6 @@ button[data-testid="stBaseButton-primary"]:disabled {{
   background: var(--ada-primary);
   color: #FFFFFF;
   box-shadow: 0 6px 14px rgba(99, 102, 241, 0.28);
-}}
-[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"]::after {{
-  background: rgba(255, 255, 255, 0.18);
-  color: #FFFFFF;
 }}
 
 .ada-sidebar-section {{
@@ -447,6 +430,27 @@ button[data-testid="stBaseButton-primary"]:disabled {{
   color: var(--ada-secondary);
   font-size: 0.78rem;
   margin-bottom: 0.35rem;
+}}
+
+/* Ask AI ------------------------------------------------------------------- */
+.ada-suggestion-head {{
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.4rem;
+}}
+.ada-suggestion-icon {{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ada-primary);
+}}
+.ada-suggestion-category {{
+  color: var(--ada-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }}
 
 @media (max-width: 1100px) {{
