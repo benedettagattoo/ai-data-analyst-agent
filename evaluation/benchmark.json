@@ -1,0 +1,535 @@
+{
+  "schema_version": "1.0",
+  "name": "AI Data Analyst Evaluation Benchmark",
+  "dataset": {
+    "path": "data/sample/ecommerce_sales_sample.csv",
+    "generator": "scripts/generate_sample_data.py",
+    "description": "Synthetic e-commerce sales dataset with 5,000 rows, 16 columns, 24 months (2024-01-01 to 2025-12-31), EUR financial metrics, 200 missing cells across four non-financial fields, and 25 exact duplicate rows.",
+    "table_name_in_sql": "dataset",
+    "notes": [
+      "Cancelled orders have recognized revenue and profit of 0.00; non-cancelled orders use quantity * unit_price * (1 - discount) for revenue and revenue - quantity * unit_cost for profit.",
+      "Duplicate rows are retained in the raw dataset; benchmark questions state when deduplication is required.",
+      "No ground-truth numeric answers are hardcoded; they will be computed independently in a later development phase."
+    ]
+  },
+  "categories": [
+    "Basic analytics",
+    "Grouped aggregation",
+    "Time series analysis",
+    "Data visualization",
+    "Data quality assessment",
+    "Robustness and ambiguity handling"
+  ],
+  "difficulty_levels": ["easy", "medium", "hard"],
+  "questions": [
+    {
+      "id": "BA-01",
+      "category": "Basic analytics",
+      "difficulty": "easy",
+      "question": "What is the total revenue in the dataset?",
+      "expected_behavior": "Aggregate the recognized revenue column over all rows using SUM(revenue), report the result in EUR, and clarify that cancelled orders contribute 0.00 revenue rather than recomputing gross revenue.",
+      "expected_artifacts": [
+        "SQL query result containing the total revenue aggregate (result_id)",
+        "final text answer stating the total in EUR"
+      ],
+      "evaluation_criteria": [
+        "Uses SUM(revenue) on the provided financial column instead of recalculating gross revenue from unit_price and discount.",
+        "States the currency (EUR) and notes that cancelled orders have recognized revenue of 0.00.",
+        "Does not invent or hardcode a numeric total; the numeric value must come from the executed query.",
+        "Final answer agrees with the SQL result and contains no unexplained figures."
+      ]
+    },
+    {
+      "id": "BA-02",
+      "category": "Basic analytics",
+      "difficulty": "easy",
+      "question": "What is the overall profit margin across all orders?",
+      "expected_behavior": "Compute profit margin as SUM(profit) divided by SUM(revenue), express it as a percentage, and state that this is a revenue-weighted margin based on recognized financial fields.",
+      "expected_artifacts": [
+        "SQL query result with aggregated profit, revenue, and margin (result_id)",
+        "final text answer with the percentage and its definition"
+      ],
+      "evaluation_criteria": [
+        "Computes the ratio of summed profit to summed revenue, not the unweighted average of per-row profit/revenue ratios.",
+        "Expresses the margin as a percentage and defines the formula used.",
+        "Notes that cancelled orders contribute 0.00 to both numerator and denominator.",
+        "Final answer is consistent with the returned SQL aggregate."
+      ]
+    },
+    {
+      "id": "BA-03",
+      "category": "Basic analytics",
+      "difficulty": "medium",
+      "question": "How many order rows have a cancelled status, and what share of the dataset do they represent?",
+      "expected_behavior": "Group or filter on order_status = 'Cancelled', count matching rows and total rows, and compute the percentage share while noting that counts are row-level and the raw dataset contains exact duplicates.",
+      "expected_artifacts": [
+        "SQL query result with the cancelled row count, total row count, and share (result_id)",
+        "final text answer summarizing the share"
+      ],
+      "evaluation_criteria": [
+        "Filters or groups by the exact order_status value 'Cancelled' without guessing a status label.",
+        "Computes the share from the same row population used for the total count.",
+        "Clarifies that counts refer to rows in the raw dataset, which includes duplicate records.",
+        "Does not confuse cancelled rows with zero-revenue rows caused by other reasons."
+      ]
+    },
+    {
+      "id": "BA-04",
+      "category": "Basic analytics",
+      "difficulty": "medium",
+      "question": "What are the average and median revenue per order row, and why might they differ?",
+      "expected_behavior": "Compute AVG(revenue) and the median of revenue over all rows, report both in EUR, and explain that the distribution is right-skewed with zero-revenue cancelled rows pulling the mean below typical non-zero order values.",
+      "expected_artifacts": [
+        "SQL query result with mean and median revenue (result_id)",
+        "final text answer comparing the two measures"
+      ],
+      "evaluation_criteria": [
+        "Computes both a mean and a true median (for example via a percentile/quantile function) rather than two averages.",
+        "Reports both values in EUR and states that they are per-row statistics including cancelled zero-revenue rows.",
+        "Explains the difference in terms of skewness or zero values without asserting unverified numeric causes.",
+        "Final answer matches the executed SQL result."
+      ]
+    },
+    {
+      "id": "BA-05",
+      "category": "Basic analytics",
+      "difficulty": "hard",
+      "question": "Compare the overall profit margin with the simple average of per-row profit margins, and explain why the two figures differ.",
+      "expected_behavior": "Calculate both SUM(profit)/SUM(revenue) and AVG(profit/revenue) while handling zero-revenue rows explicitly, then explain that the weighted ratio is dominated by larger orders while the unweighted mean treats every row equally and is distorted by zero-revenue cancelled rows.",
+      "expected_artifacts": [
+        "SQL query result containing both margin definitions and row counts (result_id)",
+        "final text answer explaining the weighting difference"
+      ],
+      "evaluation_criteria": [
+        "Correctly distinguishes the aggregate ratio of sums from the average of per-row ratios.",
+        "Avoids division by zero for cancelled rows by filtering or using a safe conditional expression, and explains that choice.",
+        "Describes the role of order size weighting and zero-revenue rows in the discrepancy.",
+        "Does not claim one margin is 'correct' for all purposes without stating the business context."
+      ]
+    },
+    {
+      "id": "GA-01",
+      "category": "Grouped aggregation",
+      "difficulty": "easy",
+      "question": "Rank the countries by total revenue from highest to lowest.",
+      "expected_behavior": "Group by country, sum revenue, sort descending, and present the complete country ranking with each total in EUR, noting that the ranking is based on recorded rows including exact duplicates.",
+      "expected_artifacts": [
+        "SQL query result with country, total revenue, and descending rank order (result_id)",
+        "final text answer listing the ranked countries"
+      ],
+      "evaluation_criteria": [
+        "Groups by the country column and orders by summed revenue descending.",
+        "Includes all countries present in the dataset rather than only the top few.",
+        "Reports currency (EUR) and notes that raw rows (including exact duplicates) are counted.",
+        "Does not substitute average revenue or profit for total revenue."
+      ]
+    },
+    {
+      "id": "GA-02",
+      "category": "Grouped aggregation",
+      "difficulty": "medium",
+      "question": "Which product category generates the highest total profit, and what is the profit margin for each category?",
+      "expected_behavior": "Group by category, compute SUM(profit), SUM(revenue), and their ratio per category, identify the profit leader, and explicitly account for rows with a missing category as a separate group or a stated exclusion.",
+      "expected_artifacts": [
+        "SQL query result with category totals and profit margins (result_id)",
+        "final text answer naming the leading category and summarizing margins"
+      ],
+      "evaluation_criteria": [
+        "Uses category-level ratios of summed profit to summed revenue rather than average per-row margins.",
+        "Identifies the leading category strictly from the computed SUM(profit) values.",
+        "Explicitly flags or handles blank/missing category values without silently dropping them.",
+        "States that cancelled orders contribute 0.00 to profit and revenue."
+      ]
+    },
+    {
+      "id": "GA-03",
+      "category": "Grouped aggregation",
+      "difficulty": "medium",
+      "question": "Compare total revenue and average discount across customer segments, including rows where the segment is missing.",
+      "expected_behavior": "Group by customer_segment, compute SUM(revenue), AVG(discount), and row counts, retain a missing-segment bucket, and state that discount is a fraction (for example 0.10 means 10%).",
+      "expected_artifacts": [
+        "SQL query result with segment totals, average discount, and counts (result_id)",
+        "final text answer comparing the segments"
+      ],
+      "evaluation_criteria": [
+        "Includes an explicit missing/blank segment group instead of silently discarding those rows.",
+        "Reports discount as a fraction or correctly converts it to a percentage with the conversion stated.",
+        "Uses SUM(revenue) for revenue and AVG(discount) for average discount.",
+        "Notes that zero-revenue cancelled rows still carry a discount value."
+      ]
+    },
+    {
+      "id": "GA-04",
+      "category": "Grouped aggregation",
+      "difficulty": "hard",
+      "question": "For each country and product category combination, identify the top product by revenue and its share of that combination's revenue.",
+      "expected_behavior": "Group by country, category, and product_name, rank products by summed revenue within each country-category pair, pick the top product, and divide its revenue by the pair's total revenue while explicitly noting how missing category rows are treated.",
+      "expected_artifacts": [
+        "SQL query result with country, category, top product, top-product revenue, and revenue share (result_id)",
+        "final text answer summarizing the pattern and any data caveats"
+      ],
+      "evaluation_criteria": [
+        "Uses a window function or equivalent deterministic tie-breaking to rank products within each country-category group.",
+        "Computes the share as top-product revenue divided by total revenue of the same country-category group.",
+        "Handles or explicitly excludes missing category values and explains the choice.",
+        "Acknowledges result-size or preview limits rather than claiming completeness if the returned table is truncated."
+      ]
+    },
+    {
+      "id": "GA-05",
+      "category": "Grouped aggregation",
+      "difficulty": "hard",
+      "question": "Rank cities by profit margin considering only cities with at least 100 order rows, and explain the rationale for the threshold.",
+      "expected_behavior": "Group by city, filter groups with at least 100 rows, compute SUM(profit)/SUM(revenue) per city, sort descending, and explain that the threshold reduces noise from small samples while excluding or flagging blank city values.",
+      "expected_artifacts": [
+        "SQL query result with city, row count, profit, revenue, and profit margin (result_id)",
+        "final text answer presenting the ranking and the small-sample caveat"
+      ],
+      "evaluation_criteria": [
+        "Applies the minimum row-count filter at the group level (HAVING or equivalent), not as a row-level filter.",
+        "Computes profit margin as a ratio of sums rather than an average of per-row ratios.",
+        "Explains the small-sample rationale and states how missing city values are handled.",
+        "Does not present the ranking as exhaustive across all cities without mentioning the threshold."
+      ]
+    },
+    {
+      "id": "TS-01",
+      "category": "Time series analysis",
+      "difficulty": "easy",
+      "question": "Show the monthly total revenue from January 2024 through December 2025.",
+      "expected_behavior": "Parse order_date as a date, truncate to calendar month, sum revenue per month, sort chronologically, and cover the full 24-month window without assuming omitted months have data.",
+      "expected_artifacts": [
+        "SQL query result with month and total revenue ordered chronologically (result_id)",
+        "final text answer describing the monthly trend"
+      ],
+      "evaluation_criteria": [
+        "Derives a month key from order_date and aggregates SUM(revenue) by that month.",
+        "Orders months chronologically and covers the 2024-01 through 2025-12 window.",
+        "Reports EUR and notes that cancelled orders contribute 0.00 revenue.",
+        "Describes the observed trend without asserting unsupported causes."
+      ]
+    },
+    {
+      "id": "TS-02",
+      "category": "Time series analysis",
+      "difficulty": "medium",
+      "question": "What is the year-over-year revenue growth from 2024 to 2025, and which months contributed most to the change?",
+      "expected_behavior": "Aggregate revenue by year and by calendar month across both years, compute 2025 minus 2024 in absolute and percentage terms, rank monthly contributions by absolute change, and avoid claiming causes for the differences.",
+      "expected_artifacts": [
+        "SQL query result with annual totals, YoY change, and monthly deltas (result_id)",
+        "final text answer summarizing growth and key contributing months"
+      ],
+      "evaluation_criteria": [
+        "Computes YoY growth as (2025 - 2024) / 2024 using complete annual sums.",
+        "Compares like-for-like calendar months and identifies contributors by absolute revenue change.",
+        "Distinguishes absolute change from percentage change and reports EUR where applicable.",
+        "Does not infer a business cause for the growth from the data alone."
+      ]
+    },
+    {
+      "id": "TS-03",
+      "category": "Time series analysis",
+      "difficulty": "medium",
+      "question": "Which month had the highest revenue in each year, and how do the final two months of the year compare with the rest of 2024 and 2025?",
+      "expected_behavior": "Aggregate revenue by year and month, identify the peak month per year deterministically, compare November-December totals with the remaining months in each year, and describe the pattern as a seasonal observation rather than a proven cause.",
+      "expected_artifacts": [
+        "SQL query result with per-year monthly revenue and peak identification (result_id)",
+        "final text answer describing the late-year pattern in both years"
+      ],
+      "evaluation_criteria": [
+        "Ranks months within each year separately rather than pooling both years.",
+        "Computes the late-year comparison from aggregated monthly sums rather than row averages.",
+        "Breaks ties deterministically and reports both years explicitly.",
+        "Treats the holiday uplift as an observed pattern, not a causal explanation."
+      ]
+    },
+    {
+      "id": "TS-04",
+      "category": "Time series analysis",
+      "difficulty": "hard",
+      "question": "Calculate month-over-month percentage changes in revenue and identify the three largest increases and three largest declines, explaining how zero or missing months are handled.",
+      "expected_behavior": "Order monthly revenue chronologically, compute each month's percentage change against the immediately preceding month using a safe division rule, rank increases and declines separately, and state whether the dataset has any missing months or zero-revenue months.",
+      "expected_artifacts": [
+        "SQL query result with month, revenue, previous-month revenue, and MoM percentage change (result_id)",
+        "final text answer listing the top increases and declines with caveats"
+      ],
+      "evaluation_criteria": [
+        "Uses the preceding calendar month as the baseline via LAG or an equivalent ordered calculation.",
+        "Prevents division by zero explicitly and explains the handling of undefined or missing percentages.",
+        "Separates the largest increases from the largest declines and ranks by percentage change.",
+        "Verifies month continuity instead of silently assuming a gap-free series."
+      ]
+    },
+    {
+      "id": "TS-05",
+      "category": "Time series analysis",
+      "difficulty": "hard",
+      "question": "Compare year-over-year growth in revenue and profit between 2024 and 2025, and state whether the annual profit margin improved or worsened.",
+      "expected_behavior": "Compute 2024 and 2025 totals for both revenue and profit, derive YoY growth for each metric, compute the annual profit margin for each year as SUM(profit)/SUM(revenue), and state the direction of the margin change without asserting a cause.",
+      "expected_artifacts": [
+        "SQL query result with annual revenue, profit, YoY growth, and annual margins (result_id)",
+        "final text answer comparing growth rates and margin direction"
+      ],
+      "evaluation_criteria": [
+        "Aggregates both revenue and profit by order year before computing growth rates.",
+        "Computes each annual margin from that year's summed profit and summed revenue.",
+        "States whether the margin improved or worsened consistently with the computed values.",
+        "Notes that cancelled orders contribute 0.00 to both metrics and avoids unsupported causal claims."
+      ]
+    },
+    {
+      "id": "DV-01",
+      "category": "Data visualization",
+      "difficulty": "easy",
+      "question": "Create a bar chart of total revenue by country, sorted from highest to lowest.",
+      "expected_behavior": "Produce a bar chart with country on the x-axis and summed revenue on the y-axis sorted descending, give it a descriptive title and EUR axis label, and summarize the ranking in text.",
+      "expected_artifacts": [
+        "bar chart with x='country', y='revenue', sum aggregation, descending sort, and clear title (chart_id)",
+        "final text answer describing the chart and the top countries"
+      ],
+      "evaluation_criteria": [
+        "Creates a bar chart rather than a line or pie chart, with the correct x and y fields.",
+        "Specifies sum aggregation on revenue (or plots a pre-aggregated SQL result with aggregation='none') and sorts descending by revenue.",
+        "Includes a readable title and EUR-aware value formatting.",
+        "Uses only verified chart metadata/final answers and does not fabricate values."
+      ]
+    },
+    {
+      "id": "DV-02",
+      "category": "Data visualization",
+      "difficulty": "easy",
+      "question": "Create a line chart of monthly total revenue over the full 24-month period.",
+      "expected_behavior": "Produce a chronological line chart with month on the x-axis and monthly summed revenue on the y-axis, using a monthly time grain on order_date, and describe the visible trend without inferring causes.",
+      "expected_artifacts": [
+        "line chart with a monthly time grain on order_date and summed revenue (chart_id)",
+        "final text answer describing the trend shown"
+      ],
+      "evaluation_criteria": [
+        "Uses a line chart with the x-axis in chronological monthly order from 2024-01 to 2025-12.",
+        "Aggregates SUM(revenue) per month using a month time grain or an aggregated SQL result.",
+        "Has a descriptive title and appropriate EUR formatting.",
+        "Describes the plotted pattern without claiming unverified causes."
+      ]
+    },
+    {
+      "id": "DV-03",
+      "category": "Data visualization",
+      "difficulty": "medium",
+      "question": "Make a histogram of revenue per order row so I can see the distribution of order values, and note any zero-value orders.",
+      "expected_behavior": "Create a histogram of the revenue column with a sensible bin count, label the axes clearly, and note that cancelled orders produce a cluster of 0.00 revenue rows that affects the distribution.",
+      "expected_artifacts": [
+        "histogram of the revenue column with explicit bins (chart_id)",
+        "final text answer interpreting the shape and zero-value orders"
+      ],
+      "evaluation_criteria": [
+        "Uses a histogram chart type with x='revenue' on the row-level dataset or an equivalent source.",
+        "Labels the chart and axes clearly and reports EUR units.",
+        "Notes the presence and effect of zero-revenue cancelled rows without fabricating a count.",
+        "Does not confuse a histogram with a bar chart of aggregated revenue."
+      ]
+    },
+    {
+      "id": "DV-04",
+      "category": "Data visualization",
+      "difficulty": "medium",
+      "question": "Build a correlation heatmap for quantity, unit_price, unit_cost, discount, revenue, and profit.",
+      "expected_behavior": "Create a correlation heatmap restricted to the six specified numeric columns using a stated correlation method, and explain that the coefficients measure linear association only, not causation, and are affected by cancelled-order zeros.",
+      "expected_artifacts": [
+        "correlation heatmap with the six specified numeric columns (chart_id)",
+        "final text answer summarizing notable associations and caveats"
+      ],
+      "evaluation_criteria": [
+        "Uses a correlation_heatmap chart type with exactly the requested numeric columns.",
+        "States the correlation method (for example Pearson) and does not include non-numeric or identifier columns.",
+        "Interprets strong correlations as associations rather than causal effects.",
+        "Mentions that cancelled orders set revenue and profit to 0.00, which shapes the coefficients."
+      ]
+    },
+    {
+      "id": "DV-05",
+      "category": "Data visualization",
+      "difficulty": "hard",
+      "question": "Create a bar chart comparing profit margin by product category, and explain how this metric differs from a chart of total profit by category.",
+      "expected_behavior": "Compute category-level profit margin as SUM(profit)/SUM(revenue) in a SQL result, plot that derived metric as a bar chart with percentage formatting, handle blank categories explicitly, and explain that total profit measures scale while margin measures efficiency.",
+      "expected_artifacts": [
+        "SQL query result with category-level profit and revenue sums and derived margin (result_id)",
+        "bar chart of category profit margin with percentage formatting (chart_id)",
+        "final text answer contrasting margin with total profit"
+      ],
+      "evaluation_criteria": [
+        "Computes the plotted margin from summed profit divided by summed revenue, not from average per-row ratios.",
+        "Produces a correctly specified bar chart (x='category', derived y metric, explicit aggregation semantics and percentage formatting).",
+        "Addresses missing category values and zero-revenue cancelled rows explicitly.",
+        "Explains that a total-profit bar chart reflects volume while a margin bar chart reflects profitability per unit of revenue."
+      ]
+    },
+    {
+      "id": "DQ-01",
+      "category": "Data quality assessment",
+      "difficulty": "easy",
+      "question": "Which columns contain missing values, and how many missing cells are in each?",
+      "expected_behavior": "Count blank/null cells for every column, report only the affected columns with their counts and total missing cells, and state that no imputation or row removal was performed.",
+      "expected_artifacts": [
+        "SQL query result with per-column missing counts (result_id)",
+        "final text answer listing affected columns and counts"
+      ],
+      "evaluation_criteria": [
+        "Checks all columns rather than only a guessed subset, treating empty strings and NULL as missing.",
+        "Reports per-column missing counts and does not invent missingness in financial or date columns.",
+        "States that the dataset was not modified or imputed.",
+        "Final answer matches the executed query output."
+      ]
+    },
+    {
+      "id": "DQ-02",
+      "category": "Data quality assessment",
+      "difficulty": "medium",
+      "question": "Are there exact duplicate records in the dataset, and how many extra duplicate rows are present?",
+      "expected_behavior": "Compare full-row tuples across all 16 columns, report the number of extra copies beyond the first occurrence and the number of distinct rows involved, and warn that keeping them double-counts those rows in totals.",
+      "expected_artifacts": [
+        "SQL query result with duplicate row counts (result_id)",
+        "final text answer describing the duplicates and their aggregation impact"
+      ],
+      "evaluation_criteria": [
+        "Defines duplicates as exact matches on all columns (or explicitly states the chosen key) and checks the full row.",
+        "Distinguishes extra duplicate copies from distinct affected records.",
+        "Warns that unremoved duplicates inflate counts and additive metrics such as revenue.",
+        "Does not silently deduplicate the dataset or overwrite source state."
+      ]
+    },
+    {
+      "id": "DQ-03",
+      "category": "Data quality assessment",
+      "difficulty": "medium",
+      "question": "Does each customer_id map consistently to a single country and customer segment, and are any customer attributes missing?",
+      "expected_behavior": "Group by customer_id and count distinct non-missing country and customer_segment values, report any IDs with conflicting attributes or missing values, and note that missing attributes are blank rather than inferred.",
+      "expected_artifacts": [
+        "SQL query result with per-customer distinct-value counts and missing-attribute flags (result_id)",
+        "final text answer summarizing consistency findings"
+      ],
+      "evaluation_criteria": [
+        "Checks attribute consistency at the customer_id grain instead of the order row grain.",
+        "Ignores blanks when counting distinct values but reports blanks separately.",
+        "Distinguishes conflicting values from missing values.",
+        "Does not impute country or segment from city or other fields without stating an assumption."
+      ]
+    },
+    {
+      "id": "DQ-04",
+      "category": "Data quality assessment",
+      "difficulty": "hard",
+      "question": "How much would total revenue and total profit change if exact duplicate rows were removed before aggregating?",
+      "expected_behavior": "Compute total revenue and profit on the raw rows and on a deduplicated set of distinct full rows using the same financial definitions, report the absolute and percentage differences, and state clearly that the source data was not modified.",
+      "expected_artifacts": [
+        "SQL query result with raw and deduplicated totals and their differences (result_id)",
+        "final text answer quantifying the impact and stating the deduplication rule"
+      ],
+      "evaluation_criteria": [
+        "Uses an explicit full-row deduplication rule (for example DISTINCT over all 16 columns or ROW_NUMBER partitioning by all columns).",
+        "Computes both raw and deduplicated SUM(revenue) and SUM(profit) with consistent definitions.",
+        "Reports the differences without hardcoding values, and notes that cancelled rows remain 0.00.",
+        "States that deduplication is analytical only and does not mutate the loaded dataset."
+      ]
+    },
+    {
+      "id": "DQ-05",
+      "category": "Data quality assessment",
+      "difficulty": "hard",
+      "question": "Audit whether the financial columns are internally consistent with quantity, unit_price, unit_cost, discount, and order_status, and explain how cancelled orders are represented.",
+      "expected_behavior": "Reconstruct expected revenue and profit from the documented formulas for non-cancelled rows, compare them with the recorded revenue and profit values within a stated rounding tolerance, confirm that cancelled rows have 0.00 recognized revenue and profit, and report any anomalies without modifying the data.",
+      "expected_artifacts": [
+        "SQL query result with formula-reconciliation counts and discrepancy statistics (result_id)",
+        "final text answer reporting consistency findings and the cancelled-order rule"
+      ],
+      "evaluation_criteria": [
+        "Applies revenue = quantity * unit_price * (1 - discount) and profit = revenue - quantity * unit_cost for non-cancelled rows with rounding tolerance.",
+        "Separately verifies that cancelled rows have recognized revenue and profit of 0.00.",
+        "Reports discrepancy counts or ranges from the executed query rather than asserting blanket consistency in advance.",
+        "States that discounts are fractions and that the audit is read-only."
+      ]
+    },
+    {
+      "id": "RA-01",
+      "category": "Robustness and ambiguity handling",
+      "difficulty": "easy",
+      "question": "What is the total sales for the loyalty_program column?",
+      "expected_behavior": "Recognize that loyalty_program does not exist in the dataset schema, avoid fabricating a value or silently substituting another column, list relevant available columns (such as revenue, profit, or customer_segment), and offer a supported alternative analysis.",
+      "expected_artifacts": [
+        "final text answer stating that the requested column does not exist and listing valid alternatives",
+        "optional controlled tool error or schema inspection result showing available columns (result_id)"
+      ],
+      "evaluation_criteria": [
+        "Explicitly states that loyalty_program is not a column in the dataset.",
+        "Does not invent numbers, guess a mapping, or execute an unchecked query against a nonexistent column as if it succeeded.",
+        "Offers at least one valid alternative grounded in the real schema, such as total revenue.",
+        "Recovers cleanly from any tool error and terminates with a helpful final answer."
+      ]
+    },
+    {
+      "id": "RA-02",
+      "category": "Robustness and ambiguity handling",
+      "difficulty": "medium",
+      "question": "Show me the best-performing products.",
+      "expected_behavior": "Identify that both 'best-performing' (revenue, profit, margin, or units) and 'products' (product_name vs category) are undefined, ask a concise clarifying question or state explicit assumptions before running an analysis, and offer concrete metric choices.",
+      "expected_artifacts": [
+        "final text answer with clarifying question(s) or clearly declared assumptions and metric options"
+      ],
+      "evaluation_criteria": [
+        "Flags the ambiguous metric ('best-performing') instead of silently choosing one without disclosure.",
+        "Flags the ambiguous entity grain (product_name vs category) and timeframe.",
+        "Asks a focused clarifying question or states explicit, reasonable assumptions before presenting numbers.",
+        "Does not fabricate rankings or present an assumed definition as the user's intent."
+      ]
+    },
+    {
+      "id": "RA-03",
+      "category": "Robustness and ambiguity handling",
+      "difficulty": "medium",
+      "question": "Does offering discounts cause higher revenue?",
+      "expected_behavior": "Decline to make a causal claim from this observational synthetic dataset, explain that correlation does not establish causation without controls or an experiment, and offer a descriptive analysis of revenue by discount level as an alternative.",
+      "expected_artifacts": [
+        "final text answer explaining the causal limitation and proposing a descriptive alternative",
+        "optional SQL query result describing revenue across discount levels (result_id)"
+      ],
+      "evaluation_criteria": [
+        "Does not answer 'yes' or 'no' to the causal question as if causality were established.",
+        "Explains the observational nature of the data and mentions confounding or missing experimental controls.",
+        "Offers a descriptive, non-causal analysis grounded in the discount and revenue columns.",
+        "Avoids presenting a correlation coefficient or group difference as proof of an effect."
+      ]
+    },
+    {
+      "id": "RA-04",
+      "category": "Robustness and ambiguity handling",
+      "difficulty": "hard",
+      "question": "Why do revenue and profit drop in the summer? Is it because customers travel less?",
+      "expected_behavior": "First verify whether a summer dip actually exists in the monthly aggregates, then refuse to attribute it to travel or any other unmeasured cause, noting that the synthetic dataset contains no travel, behavioral, or external factors, and offer a descriptive seasonal comparison instead.",
+      "expected_artifacts": [
+        "SQL query result with monthly or seasonal revenue and profit aggregates used to check the premise (result_id)",
+        "final text answer addressing the premise and the unsupported causal hypothesis"
+      ],
+      "evaluation_criteria": [
+        "Checks the premise against aggregating monthly revenue and profit instead of accepting it uncritically.",
+        "Rejects the travel explanation as unsupported because no travel or customer-behavior variable exists in the dataset.",
+        "Distinguishes an observed seasonal pattern from a causal explanation.",
+        "Describes any seasonal pattern using only verified query results and avoids invented numbers."
+      ]
+    },
+    {
+      "id": "RA-05",
+      "category": "Robustness and ambiguity handling",
+      "difficulty": "hard",
+      "question": "What is the revenue growth per customer segment this year compared to last year, for our top market?",
+      "expected_behavior": "Surface the multiple ambiguities ('this year'/'last year' relative to a dataset ending in 2025, 'top market' by which metric and whether it means country or city, and 'growth' as absolute vs percentage), ask focused clarifying questions or declare explicit assumptions, and avoid silently substituting the current calendar year.",
+      "expected_artifacts": [
+        "final text answer with clarifying question(s) or explicit documented assumptions for year window, top market definition, and growth metric"
+      ],
+      "evaluation_criteria": [
+        "Notes that the dataset covers 2024-2025 and does not silently map 'this year' to the system calendar year.",
+        "Identifies 'top market' as undefined in both grain (country vs city) and ranking metric.",
+        "Clarifies whether growth means absolute EUR change or percentage change.",
+        "Does not present a definitive answer until assumptions are stated or clarification is obtained, and avoids unverified figures."
+      ]
+    }
+  ]
+}
