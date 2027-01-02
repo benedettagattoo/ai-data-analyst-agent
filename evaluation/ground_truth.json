@@ -1,0 +1,3418 @@
+{
+  "schema_version": "1.0",
+  "benchmark_schema_version": "1.0",
+  "benchmark_name": "AI Data Analyst Evaluation Benchmark",
+  "dataset": {
+    "path": "data/sample/ecommerce_sales_sample.csv",
+    "filename": "ecommerce_sales_sample.csv",
+    "sha256": "44a92b63f621d52cea44e0e698a06767a44406b78ec5b6ac6b65fcfab5a06878",
+    "row_count": 5000,
+    "column_count": 16,
+    "columns": [
+      "order_id",
+      "order_date",
+      "customer_id",
+      "customer_segment",
+      "country",
+      "city",
+      "category",
+      "product_name",
+      "quantity",
+      "unit_price",
+      "unit_cost",
+      "discount",
+      "revenue",
+      "profit",
+      "payment_method",
+      "order_status"
+    ],
+    "order_date_min": "2024-01-01",
+    "order_date_max": "2025-12-31",
+    "duplicate_row_count": 25,
+    "missing_cells_total": 200,
+    "missing_by_column": {
+      "order_id": 0,
+      "order_date": 0,
+      "customer_id": 0,
+      "customer_segment": 50,
+      "country": 0,
+      "city": 50,
+      "category": 50,
+      "product_name": 0,
+      "quantity": 0,
+      "unit_price": 0,
+      "unit_cost": 0,
+      "discount": 0,
+      "revenue": 0,
+      "profit": 0,
+      "payment_method": 50,
+      "order_status": 0
+    }
+  },
+  "generation": {
+    "generator": "evaluation.ground_truth",
+    "command": "python -m evaluation.ground_truth",
+    "deterministic": true,
+    "uses_dataset_as_input_only": true,
+    "notes": [
+      "Reference values are computed from the CSV using pandas/numpy/std-lib only.",
+      "No AI agent, SQL engine, visualization engine, LLM, or external API is used.",
+      "No timestamps are included to keep output stable across runs."
+    ]
+  },
+  "comparison_policy": {
+    "default_tolerances": {
+      "integer_exact": {
+        "type": "exact",
+        "decimals": 0
+      },
+      "money_eur": {
+        "type": "absolute",
+        "value": 0.01,
+        "unit": "EUR"
+      },
+      "ratio_fraction": {
+        "type": "absolute",
+        "value": 0.0001,
+        "unit": "fraction"
+      },
+      "percentage_points": {
+        "type": "absolute",
+        "value": 0.01,
+        "unit": "percentage_points",
+        "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+      },
+      "correlation": {
+        "type": "absolute",
+        "value": 0.0001,
+        "unit": "pearson_r"
+      },
+      "count_difference": {
+        "type": "exact",
+        "decimals": 0
+      }
+    },
+    "percentage_points_note": "Percentage-point tolerances apply to percentage-valued comparisons (e.g., 34.27%). Ratio tolerances apply to fractional values (e.g., 0.3427).",
+    "ranking_tie_policy": "When ties are possible, use deterministic tie-break documented per question (typically value desc, label asc).",
+    "missing_value_policy": "Missing/blank values are preserved as '__MISSING__' group labels when grouping is required unless the question states otherwise.",
+    "duplicate_policy": "Raw dataset duplicates are preserved unless the question explicitly asks for deduplication analysis."
+  },
+  "regression_checks": {
+    "description": "Independently verified reference facts; used by tests as assertions, not as generator inputs.",
+    "values": {
+      "dataset_rows": 5000,
+      "dataset_columns": 16,
+      "duplicate_rows": 25,
+      "missing_cells": 200,
+      "total_revenue": 1560182.29,
+      "annual_revenue": {
+        "2024": 782899.04,
+        "2025": 777283.25
+      },
+      "revenue_by_country": {
+        "Spain": 330436.69,
+        "Germany": 329473.99,
+        "France": 307680.02,
+        "Italy": 305690.11,
+        "Netherlands": 286901.48
+      },
+      "profit_margin_pct_by_country": {
+        "Italy": 34.27,
+        "France": 34.07,
+        "Netherlands": 33.81,
+        "Germany": 33.77,
+        "Spain": 33.74
+      }
+    }
+  },
+  "entries": [
+    {
+      "benchmark_id": "BA-01",
+      "evaluation_strategy": "numeric",
+      "expected_values": {
+        "total_revenue_eur": 1560182.29,
+        "total_revenue_eur_raw": 1560182.29,
+        "cancelled_revenue_eur": 0.0,
+        "row_count": 5000
+      },
+      "expected_artifacts": [
+        "SQL query result containing the total revenue aggregate (result_id)",
+        "final text answer stating the total in EUR"
+      ],
+      "calculation_method": "Load CSV with pandas; sum the revenue column over all rows (including duplicates). No recalculation from quantity/unit_price/discount.",
+      "relevant_assumptions": [
+        "Use recognized revenue column as-is.",
+        "Cancelled orders have revenue 0.00 and are included in the sum.",
+        "Duplicate rows are preserved (raw dataset).",
+        "Currency is EUR."
+      ],
+      "evaluation_notes": [
+        "Answer must report EUR and mention cancelled orders contribute 0.00 recognized revenue.",
+        "Do not recompute gross revenue from pricing fields."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        }
+      }
+    },
+    {
+      "benchmark_id": "BA-02",
+      "evaluation_strategy": "numeric",
+      "expected_values": {
+        "total_profit_eur": 529373.46,
+        "total_revenue_eur": 1560182.29,
+        "profit_margin_fraction": 0.33930231319315896,
+        "profit_margin_pct": 33.93,
+        "definition": "SUM(profit) / SUM(revenue) over all rows; cancelled orders contribute 0.00 to both."
+      },
+      "expected_artifacts": [
+        "SQL query result with aggregated profit, revenue, and margin (result_id)",
+        "final text answer with the percentage and its definition"
+      ],
+      "calculation_method": "Compute SUM(profit) and SUM(revenue) over all rows; margin = SUM(profit)/SUM(revenue). Express as percentage.",
+      "relevant_assumptions": [
+        "Revenue-weighted margin (ratio of sums), not average of per-row ratios.",
+        "Cancelled orders contribute 0.00 to both numerator and denominator.",
+        "Rows are not deduplicated."
+      ],
+      "evaluation_notes": [
+        "Answer must define the formula and report percentage in EUR context."
+      ],
+      "numerical_tolerances": {
+        "profit_margin_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "profit_margin_fraction": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "fraction"
+        },
+        "total_profit_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        }
+      }
+    },
+    {
+      "benchmark_id": "BA-03",
+      "evaluation_strategy": [
+        "numeric",
+        "categorical"
+      ],
+      "expected_values": {
+        "cancelled_row_count": 198,
+        "total_row_count": 5000,
+        "cancelled_share_fraction": 0.0396,
+        "cancelled_share_pct": 3.96,
+        "status_filter": "order_status == 'Cancelled'"
+      },
+      "expected_artifacts": [
+        "SQL query result with the cancelled row count, total row count, and share (result_id)",
+        "final text answer summarizing the share"
+      ],
+      "calculation_method": "Count rows where order_status == 'Cancelled'; divide by total row count.",
+      "relevant_assumptions": [
+        "Counts are row-level over the raw dataset including duplicate rows.",
+        "Status match is exact string 'Cancelled'."
+      ],
+      "evaluation_notes": [
+        "Must not confuse cancelled rows with other zero-revenue causes (none exist in this dataset, but the distinction matters)."
+      ],
+      "numerical_tolerances": {
+        "cancelled_row_count": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "total_row_count": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "cancelled_share_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "cancelled_share_fraction": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "fraction"
+        }
+      }
+    },
+    {
+      "benchmark_id": "BA-04",
+      "evaluation_strategy": [
+        "numeric",
+        "qualitative"
+      ],
+      "expected_values": {
+        "mean_revenue_eur": 312.04,
+        "mean_revenue_eur_raw": 312.036458,
+        "median_revenue_eur": 153.44,
+        "median_revenue_eur_raw": 153.44,
+        "zero_revenue_row_count": 198,
+        "row_count": 5000,
+        "difference_mean_minus_median_eur": 158.6
+      },
+      "expected_artifacts": [
+        "SQL query result with mean and median revenue (result_id)",
+        "final text answer comparing the two measures"
+      ],
+      "calculation_method": "Compute pandas mean() and median() over the revenue column for all rows (including zeros from cancelled orders).",
+      "relevant_assumptions": [
+        "Per-row statistics include cancelled zero-revenue rows.",
+        "Rows are not deduplicated."
+      ],
+      "evaluation_notes": [
+        "Qualitative explanation should mention right-skew/zero-revenue cancelled rows; do not assert unverified causes."
+      ],
+      "numerical_tolerances": {
+        "mean_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "median_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "difference_mean_minus_median_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "zero_revenue_row_count": {
+          "type": "exact",
+          "decimals": 0
+        }
+      }
+    },
+    {
+      "benchmark_id": "BA-05",
+      "evaluation_strategy": [
+        "numeric",
+        "qualitative"
+      ],
+      "expected_values": {
+        "overall_profit_margin_fraction": 0.33930231319315896,
+        "overall_profit_margin_pct": 33.93,
+        "average_per_row_profit_margin_fraction_nonzero_revenue": 0.40461165537676863,
+        "average_per_row_profit_margin_pct_nonzero_revenue": 40.46,
+        "nonzero_revenue_row_count": 4802,
+        "zero_revenue_row_count": 198,
+        "excluded_zero_revenue_rows_from_per_row_average": 198,
+        "total_profit_eur": 529373.46,
+        "total_revenue_eur": 1560182.29
+      },
+      "expected_artifacts": [
+        "SQL query result containing both margin definitions and row counts (result_id)",
+        "final text answer explaining the weighting difference"
+      ],
+      "calculation_method": "Overall margin = SUM(profit)/SUM(revenue). Average per-row margin = mean(profit/revenue) computed only over rows where revenue != 0 to avoid division by zero; report exclusion count.",
+      "relevant_assumptions": [
+        "Zero-revenue rows (cancelled orders) are excluded from per-row ratio average and the exclusion is stated.",
+        "Overall margin includes zero-revenue rows in denominator/numerator as 0.00 contributions.",
+        "This is a definitional comparison; neither metric is universally 'correct'."
+      ],
+      "evaluation_notes": [
+        "Agent must explain weighting/denominator effect and zero-revenue handling."
+      ],
+      "numerical_tolerances": {
+        "overall_profit_margin_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "average_per_row_profit_margin_pct_nonzero_revenue": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "overall_profit_margin_fraction": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "fraction"
+        },
+        "average_per_row_profit_margin_fraction_nonzero_revenue": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "fraction"
+        }
+      }
+    },
+    {
+      "benchmark_id": "GA-01",
+      "evaluation_strategy": [
+        "ranking",
+        "table",
+        "numeric"
+      ],
+      "expected_values": {
+        "ranking": [
+          {
+            "rank": 1,
+            "country": "Spain",
+            "total_revenue_eur": 330436.69,
+            "row_count": 1062
+          },
+          {
+            "rank": 2,
+            "country": "Germany",
+            "total_revenue_eur": 329473.99,
+            "row_count": 1011
+          },
+          {
+            "rank": 3,
+            "country": "France",
+            "total_revenue_eur": 307680.02,
+            "row_count": 983
+          },
+          {
+            "rank": 4,
+            "country": "Italy",
+            "total_revenue_eur": 305690.11,
+            "row_count": 969
+          },
+          {
+            "rank": 5,
+            "country": "Netherlands",
+            "total_revenue_eur": 286901.48,
+            "row_count": 975
+          }
+        ],
+        "country_count": 5
+      },
+      "expected_artifacts": [
+        "SQL query result with country, total revenue, and descending rank order (result_id)",
+        "final text answer listing the ranked countries"
+      ],
+      "calculation_method": "Group by country; SUM(revenue); sort by total_revenue desc, country asc for determinism.",
+      "relevant_assumptions": [
+        "All countries present are included.",
+        "Raw rows including duplicates are counted.",
+        "Currency EUR."
+      ],
+      "evaluation_notes": [
+        "Ranking must include all 5 countries."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "rank": {
+          "type": "exact",
+          "decimals": 0
+        }
+      }
+    },
+    {
+      "benchmark_id": "GA-02",
+      "evaluation_strategy": [
+        "ranking",
+        "table",
+        "numeric",
+        "data_quality"
+      ],
+      "expected_values": {
+        "by_category": [
+          {
+            "category": "Furniture",
+            "total_profit_eur": 262215.92,
+            "total_revenue_eur": 790268.1,
+            "profit_margin_fraction": 0.3318062819440643,
+            "profit_margin_pct": 33.18,
+            "row_count": 1444
+          },
+          {
+            "category": "Electronics",
+            "total_profit_eur": 184866.91,
+            "total_revenue_eur": 594445.47,
+            "profit_margin_fraction": 0.31099052702008145,
+            "profit_margin_pct": 31.1,
+            "row_count": 1750
+          },
+          {
+            "category": "Office Supplies",
+            "total_profit_eur": 77316.82,
+            "total_revenue_eur": 160962.03,
+            "profit_margin_fraction": 0.48034197878841367,
+            "profit_margin_pct": 48.03,
+            "row_count": 1756
+          },
+          {
+            "category": "__MISSING__",
+            "total_profit_eur": 4973.81,
+            "total_revenue_eur": 14506.69,
+            "profit_margin_fraction": 0.34286318932850984,
+            "profit_margin_pct": 34.29,
+            "row_count": 50
+          }
+        ],
+        "highest_profit_category": "Furniture",
+        "includes_missing_category_bucket": true
+      },
+      "expected_artifacts": [
+        "SQL query result with category totals and profit margins (result_id)",
+        "final text answer naming the leading category and summarizing margins"
+      ],
+      "calculation_method": "Group by category with missing category preserved as '__MISSING__' bucket; compute SUM(profit), SUM(revenue), margin=SUM(profit)/SUM(revenue). Leader by SUM(profit).",
+      "relevant_assumptions": [
+        "Missing/blank category is kept as an explicit group, not dropped.",
+        "Margin is ratio of sums per category."
+      ],
+      "evaluation_notes": [
+        "Agent must name the highest-profit category by total profit (not margin)."
+      ],
+      "numerical_tolerances": {
+        "total_profit_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "profit_margin_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        }
+      }
+    },
+    {
+      "benchmark_id": "GA-03",
+      "evaluation_strategy": [
+        "table",
+        "numeric",
+        "data_quality"
+      ],
+      "expected_values": {
+        "by_segment": [
+          {
+            "customer_segment": "Consumer",
+            "total_revenue_eur": 879288.8,
+            "average_discount_fraction": 0.05373966199208918,
+            "average_discount_pct": 5.37,
+            "row_count": 2781
+          },
+          {
+            "customer_segment": "Corporate",
+            "total_revenue_eur": 444225.6,
+            "average_discount_fraction": 0.06101864181091878,
+            "average_discount_pct": 6.1,
+            "row_count": 1502
+          },
+          {
+            "customer_segment": "Home Office",
+            "total_revenue_eur": 219517.23,
+            "average_discount_fraction": 0.03860569715142429,
+            "average_discount_pct": 3.86,
+            "row_count": 667
+          },
+          {
+            "customer_segment": "__MISSING__",
+            "total_revenue_eur": 17150.66,
+            "average_discount_fraction": 0.051000000000000004,
+            "average_discount_pct": 5.1,
+            "row_count": 50
+          }
+        ],
+        "includes_missing_segment_bucket": true,
+        "discount_representation": "fraction (0.10 = 10%)"
+      },
+      "expected_artifacts": [
+        "SQL query result with segment totals, average discount, and counts (result_id)",
+        "final text answer comparing the segments"
+      ],
+      "calculation_method": "Group by customer_segment with missing segment preserved as '__MISSING__'; compute SUM(revenue), AVG(discount), COUNT rows.",
+      "relevant_assumptions": [
+        "Missing segment kept as explicit bucket.",
+        "Discount is a fraction (0.10 = 10%).",
+        "Zero-revenue cancelled rows still carry discount values and are included in AVG(discount)."
+      ],
+      "evaluation_notes": [
+        "Agent must not silently drop missing segment rows."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "average_discount_fraction": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "fraction"
+        },
+        "average_discount_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        }
+      }
+    },
+    {
+      "benchmark_id": "GA-04",
+      "evaluation_strategy": [
+        "ranking",
+        "table",
+        "numeric",
+        "data_quality"
+      ],
+      "expected_values": {
+        "top_product_per_country_category": [
+          {
+            "country": "France",
+            "category": "Electronics",
+            "top_product_name": "27-inch Monitor",
+            "top_product_revenue_eur": 58944.36,
+            "combo_revenue_eur": 113484.24,
+            "revenue_share_fraction": 0.519405690164555,
+            "revenue_share_pct": 51.94,
+            "row_count": 362
+          },
+          {
+            "country": "France",
+            "category": "Furniture",
+            "top_product_name": "Standing Desk",
+            "top_product_revenue_eur": 71440.18,
+            "combo_revenue_eur": 159806.01,
+            "revenue_share_fraction": 0.4470431368632506,
+            "revenue_share_pct": 44.7,
+            "row_count": 272
+          },
+          {
+            "country": "France",
+            "category": "Office Supplies",
+            "top_product_name": "Label Maker",
+            "top_product_revenue_eur": 12936.26,
+            "combo_revenue_eur": 31504.08,
+            "revenue_share_fraction": 0.41062173534348567,
+            "revenue_share_pct": 41.06,
+            "row_count": 341
+          },
+          {
+            "country": "France",
+            "category": "__MISSING__",
+            "top_product_name": "Bookshelf",
+            "top_product_revenue_eur": 945.57,
+            "combo_revenue_eur": 2885.69,
+            "revenue_share_fraction": 0.3276755299425787,
+            "revenue_share_pct": 32.77,
+            "row_count": 8
+          },
+          {
+            "country": "Germany",
+            "category": "Electronics",
+            "top_product_name": "27-inch Monitor",
+            "top_product_revenue_eur": 65841.28,
+            "combo_revenue_eur": 135786.05,
+            "revenue_share_fraction": 0.48488986902557374,
+            "revenue_share_pct": 48.49,
+            "row_count": 364
+          },
+          {
+            "country": "Germany",
+            "category": "Furniture",
+            "top_product_name": "Standing Desk",
+            "top_product_revenue_eur": 65700.18,
+            "combo_revenue_eur": 159796.78,
+            "revenue_share_fraction": 0.41114833477871077,
+            "revenue_share_pct": 41.11,
+            "row_count": 305
+          },
+          {
+            "country": "Germany",
+            "category": "Office Supplies",
+            "top_product_name": "Label Maker",
+            "top_product_revenue_eur": 11767.87,
+            "combo_revenue_eur": 30551.4,
+            "revenue_share_fraction": 0.3851826757529933,
+            "revenue_share_pct": 38.52,
+            "row_count": 333
+          },
+          {
+            "country": "Germany",
+            "category": "__MISSING__",
+            "top_product_name": "Filing Cabinet",
+            "top_product_revenue_eur": 1514.25,
+            "combo_revenue_eur": 3339.76,
+            "revenue_share_fraction": 0.4534008431743598,
+            "revenue_share_pct": 45.34,
+            "row_count": 9
+          },
+          {
+            "country": "Italy",
+            "category": "Electronics",
+            "top_product_name": "27-inch Monitor",
+            "top_product_revenue_eur": 55710.02,
+            "combo_revenue_eur": 106688.01,
+            "revenue_share_fraction": 0.5221769531552796,
+            "revenue_share_pct": 52.22,
+            "row_count": 326
+          },
+          {
+            "country": "Italy",
+            "category": "Furniture",
+            "top_product_name": "Standing Desk",
+            "top_product_revenue_eur": 67049.71,
+            "combo_revenue_eur": 167999.51,
+            "revenue_share_fraction": 0.39910658072752714,
+            "revenue_share_pct": 39.91,
+            "row_count": 300
+          },
+          {
+            "country": "Italy",
+            "category": "Office Supplies",
+            "top_product_name": "Label Maker",
+            "top_product_revenue_eur": 10124.94,
+            "combo_revenue_eur": 28666.01,
+            "revenue_share_fraction": 0.35320367222365445,
+            "revenue_share_pct": 35.32,
+            "row_count": 333
+          },
+          {
+            "country": "Italy",
+            "category": "__MISSING__",
+            "top_product_name": "Filing Cabinet",
+            "top_product_revenue_eur": 772.56,
+            "combo_revenue_eur": 2336.58,
+            "revenue_share_fraction": 0.3306370849703413,
+            "revenue_share_pct": 33.06,
+            "row_count": 10
+          },
+          {
+            "country": "Netherlands",
+            "category": "Electronics",
+            "top_product_name": "27-inch Monitor",
+            "top_product_revenue_eur": 60692.2,
+            "combo_revenue_eur": 118238.96,
+            "revenue_share_fraction": 0.5133011995369376,
+            "revenue_share_pct": 51.33,
+            "row_count": 340
+          },
+          {
+            "country": "Netherlands",
+            "category": "Furniture",
+            "top_product_name": "Standing Desk",
+            "top_product_revenue_eur": 53029.75,
+            "combo_revenue_eur": 130744.18,
+            "revenue_share_fraction": 0.4055993161607652,
+            "revenue_share_pct": 40.56,
+            "row_count": 249
+          },
+          {
+            "country": "Netherlands",
+            "category": "Office Supplies",
+            "top_product_name": "Label Maker",
+            "top_product_revenue_eur": 15164.3,
+            "combo_revenue_eur": 34906.24,
+            "revenue_share_fraction": 0.4344294888249207,
+            "revenue_share_pct": 43.44,
+            "row_count": 372
+          },
+          {
+            "country": "Netherlands",
+            "category": "__MISSING__",
+            "top_product_name": "Office Chair",
+            "top_product_revenue_eur": 866.16,
+            "combo_revenue_eur": 3012.1,
+            "revenue_share_fraction": 0.2875601739650078,
+            "revenue_share_pct": 28.76,
+            "row_count": 14
+          },
+          {
+            "country": "Spain",
+            "category": "Electronics",
+            "top_product_name": "27-inch Monitor",
+            "top_product_revenue_eur": 60568.67,
+            "combo_revenue_eur": 120248.21,
+            "revenue_share_fraction": 0.5036970612701843,
+            "revenue_share_pct": 50.37,
+            "row_count": 358
+          },
+          {
+            "country": "Spain",
+            "category": "Furniture",
+            "top_product_name": "Standing Desk",
+            "top_product_revenue_eur": 70398.2,
+            "combo_revenue_eur": 171921.62,
+            "revenue_share_fraction": 0.40947845884653716,
+            "revenue_share_pct": 40.95,
+            "row_count": 318
+          },
+          {
+            "country": "Spain",
+            "category": "Office Supplies",
+            "top_product_name": "Label Maker",
+            "top_product_revenue_eur": 13523.74,
+            "combo_revenue_eur": 35334.3,
+            "revenue_share_fraction": 0.38273688738704315,
+            "revenue_share_pct": 38.27,
+            "row_count": 377
+          },
+          {
+            "country": "Spain",
+            "category": "__MISSING__",
+            "top_product_name": "27-inch Monitor",
+            "top_product_revenue_eur": 1058.91,
+            "combo_revenue_eur": 2932.56,
+            "revenue_share_fraction": 0.3610872411817661,
+            "revenue_share_pct": 36.11,
+            "row_count": 9
+          }
+        ],
+        "combination_count": 20,
+        "includes_missing_category_bucket": true,
+        "tie_break_rule": "Sort by product revenue desc, then product_name asc within each (country, category)."
+      },
+      "expected_artifacts": [
+        "SQL query result with country, category, top product, top-product revenue, and revenue share (result_id)",
+        "final text answer summarizing the pattern and any data caveats"
+      ],
+      "calculation_method": "Group by (country, category_group, product_name) for product revenue; group by (country, category_group) for combo total; rank products within combo by revenue desc, product_name asc; take top 1 per combo; share = top_product_revenue / combo_revenue.",
+      "relevant_assumptions": [
+        "Missing category preserved as '__MISSING__' bucket.",
+        "Deterministic tie-break: revenue desc, product_name asc.",
+        "Share denominator is the same country-category combo total revenue."
+      ],
+      "evaluation_notes": [
+        "Agent should mention missing-category handling and may note table size/truncation behavior."
+      ],
+      "numerical_tolerances": {
+        "top_product_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "combo_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "revenue_share_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "revenue_share_fraction": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "fraction"
+        }
+      }
+    },
+    {
+      "benchmark_id": "GA-05",
+      "evaluation_strategy": [
+        "ranking",
+        "table",
+        "numeric",
+        "data_quality"
+      ],
+      "expected_values": {
+        "minimum_row_threshold": 100,
+        "ranking": [
+          {
+            "rank": 1,
+            "city": "Rotterdam",
+            "row_count": 264,
+            "total_profit_eur": 26793.3,
+            "total_revenue_eur": 76901.28,
+            "profit_margin_fraction": 0.3484116259183202,
+            "profit_margin_pct": 34.84
+          },
+          {
+            "rank": 2,
+            "city": "Milan",
+            "row_count": 322,
+            "total_profit_eur": 29635.09,
+            "total_revenue_eur": 85382.34,
+            "profit_margin_fraction": 0.34708688002694704,
+            "profit_margin_pct": 34.71
+          },
+          {
+            "rank": 3,
+            "city": "Paris",
+            "row_count": 281,
+            "total_profit_eur": 33623.84,
+            "total_revenue_eur": 97499.34,
+            "profit_margin_fraction": 0.34486223188792875,
+            "profit_margin_pct": 34.49
+          },
+          {
+            "rank": 4,
+            "city": "Berlin",
+            "row_count": 387,
+            "total_profit_eur": 44100.34,
+            "total_revenue_eur": 129077.73,
+            "profit_margin_fraction": 0.3416572324288628,
+            "profit_margin_pct": 34.17
+          },
+          {
+            "rank": 5,
+            "city": "Turin",
+            "row_count": 312,
+            "total_profit_eur": 37514.5,
+            "total_revenue_eur": 109804.65,
+            "profit_margin_fraction": 0.3416476442482172,
+            "profit_margin_pct": 34.16
+          },
+          {
+            "rank": 6,
+            "city": "Marseille",
+            "row_count": 328,
+            "total_profit_eur": 31633.73,
+            "total_revenue_eur": 92933.83,
+            "profit_margin_fraction": 0.340389823598145,
+            "profit_margin_pct": 34.04
+          },
+          {
+            "rank": 7,
+            "city": "Rome",
+            "row_count": 329,
+            "total_profit_eur": 37182.12,
+            "total_revenue_eur": 109301.03,
+            "profit_margin_fraction": 0.34018087478224135,
+            "profit_margin_pct": 34.02
+          },
+          {
+            "rank": 8,
+            "city": "Barcelona",
+            "row_count": 363,
+            "total_profit_eur": 40823.21,
+            "total_revenue_eur": 120615.42,
+            "profit_margin_fraction": 0.3384576366769688,
+            "profit_margin_pct": 33.85
+          },
+          {
+            "rank": 9,
+            "city": "Lyon",
+            "row_count": 367,
+            "total_profit_eur": 38547.86,
+            "total_revenue_eur": 114202.94,
+            "profit_margin_fraction": 0.3375382455127688,
+            "profit_margin_pct": 33.75
+          },
+          {
+            "rank": 10,
+            "city": "Valencia",
+            "row_count": 365,
+            "total_profit_eur": 38371.43,
+            "total_revenue_eur": 113835.6,
+            "profit_margin_fraction": 0.337077592598449,
+            "profit_margin_pct": 33.71
+          },
+          {
+            "rank": 11,
+            "city": "Hamburg",
+            "row_count": 239,
+            "total_profit_eur": 27168.61,
+            "total_revenue_eur": 80779.08,
+            "profit_margin_fraction": 0.3363322533507438,
+            "profit_margin_pct": 33.63
+          },
+          {
+            "rank": 12,
+            "city": "Munich",
+            "row_count": 374,
+            "total_profit_eur": 38199.0,
+            "total_revenue_eur": 113646.75,
+            "profit_margin_fraction": 0.33612047858825705,
+            "profit_margin_pct": 33.61
+          },
+          {
+            "rank": 13,
+            "city": "Madrid",
+            "row_count": 330,
+            "total_profit_eur": 31880.6,
+            "total_revenue_eur": 94881.75,
+            "profit_margin_fraction": 0.33600349909229116,
+            "profit_margin_pct": 33.6
+          },
+          {
+            "rank": 14,
+            "city": "Amsterdam",
+            "row_count": 347,
+            "total_profit_eur": 32236.58,
+            "total_revenue_eur": 96713.64,
+            "profit_margin_fraction": 0.33331989158923186,
+            "profit_margin_pct": 33.33
+          },
+          {
+            "rank": 15,
+            "city": "Utrecht",
+            "row_count": 342,
+            "total_profit_eur": 35804.0,
+            "total_revenue_eur": 107456.25,
+            "profit_margin_fraction": 0.33319606816727737,
+            "profit_margin_pct": 33.32
+          }
+        ],
+        "city_count_after_threshold": 15,
+        "missing_city_row_count": 50,
+        "missing_city_included_after_threshold": false,
+        "threshold_rationale": "Threshold reduces noise from small samples; margin uses SUM(profit)/SUM(revenue)."
+      },
+      "expected_artifacts": [
+        "SQL query result with city, row count, profit, revenue, and profit margin (result_id)",
+        "final text answer presenting the ranking and the small-sample caveat"
+      ],
+      "calculation_method": "Group by city with missing as '__MISSING__'; compute row_count, SUM(profit), SUM(revenue), margin=SUM(profit)/SUM(revenue); filter row_count >= 100 (HAVING equivalent); sort margin desc, city asc.",
+      "relevant_assumptions": [
+        "Threshold applied at group level after aggregation.",
+        "Margin is ratio of sums, not average of per-row ratios.",
+        "Missing city is handled explicitly (included as group; may or may not pass threshold)."
+      ],
+      "evaluation_notes": [
+        "Ranking is not exhaustive of all cities because of threshold; agent must state this."
+      ],
+      "numerical_tolerances": {
+        "total_profit_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "profit_margin_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        }
+      }
+    },
+    {
+      "benchmark_id": "TS-01",
+      "evaluation_strategy": [
+        "time_series",
+        "table",
+        "numeric"
+      ],
+      "expected_values": {
+        "monthly_revenue": [
+          {
+            "month": "2024-01",
+            "total_revenue_eur": 55037.29
+          },
+          {
+            "month": "2024-02",
+            "total_revenue_eur": 48489.55
+          },
+          {
+            "month": "2024-03",
+            "total_revenue_eur": 74943.07
+          },
+          {
+            "month": "2024-04",
+            "total_revenue_eur": 67709.54
+          },
+          {
+            "month": "2024-05",
+            "total_revenue_eur": 60185.48
+          },
+          {
+            "month": "2024-06",
+            "total_revenue_eur": 77395.66
+          },
+          {
+            "month": "2024-07",
+            "total_revenue_eur": 52580.31
+          },
+          {
+            "month": "2024-08",
+            "total_revenue_eur": 63099.46
+          },
+          {
+            "month": "2024-09",
+            "total_revenue_eur": 58497.18
+          },
+          {
+            "month": "2024-10",
+            "total_revenue_eur": 63463.4
+          },
+          {
+            "month": "2024-11",
+            "total_revenue_eur": 81127.4
+          },
+          {
+            "month": "2024-12",
+            "total_revenue_eur": 80370.7
+          },
+          {
+            "month": "2025-01",
+            "total_revenue_eur": 58642.68
+          },
+          {
+            "month": "2025-02",
+            "total_revenue_eur": 38443.57
+          },
+          {
+            "month": "2025-03",
+            "total_revenue_eur": 66957.18
+          },
+          {
+            "month": "2025-04",
+            "total_revenue_eur": 64091.3
+          },
+          {
+            "month": "2025-05",
+            "total_revenue_eur": 64911.86
+          },
+          {
+            "month": "2025-06",
+            "total_revenue_eur": 72557.52
+          },
+          {
+            "month": "2025-07",
+            "total_revenue_eur": 68372.75
+          },
+          {
+            "month": "2025-08",
+            "total_revenue_eur": 58388.11
+          },
+          {
+            "month": "2025-09",
+            "total_revenue_eur": 52972.42
+          },
+          {
+            "month": "2025-10",
+            "total_revenue_eur": 64492.53
+          },
+          {
+            "month": "2025-11",
+            "total_revenue_eur": 94340.71
+          },
+          {
+            "month": "2025-12",
+            "total_revenue_eur": 73112.62
+          }
+        ],
+        "month_count": 24,
+        "window_start": "2024-01",
+        "window_end": "2025-12",
+        "full_window_covered": true,
+        "missing_months": []
+      },
+      "expected_artifacts": [
+        "SQL query result with month and total revenue ordered chronologically (result_id)",
+        "final text answer describing the monthly trend"
+      ],
+      "calculation_method": "Derive month as order_date YYYY-MM; group by month; SUM(revenue); sort chronologically; verify coverage of 2024-01 through 2025-12.",
+      "relevant_assumptions": [
+        "Month derived from order_date string (ISO format).",
+        "Full 24-month window is present in this dataset.",
+        "Cancelled orders contribute 0.00 revenue."
+      ],
+      "evaluation_notes": [
+        "No missing months in the reference dataset; agent should still verify rather than assume."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        }
+      }
+    },
+    {
+      "benchmark_id": "TS-02",
+      "evaluation_strategy": [
+        "time_series",
+        "numeric",
+        "ranking"
+      ],
+      "expected_values": {
+        "revenue_2024_eur": 782899.04,
+        "revenue_2025_eur": 777283.25,
+        "absolute_change_eur": -5615.79,
+        "yoy_growth_fraction": -0.007173070489395462,
+        "yoy_growth_pct": -0.72,
+        "monthly_contributions": [
+          {
+            "month_number": "01",
+            "revenue_2024_eur": 55037.29,
+            "revenue_2025_eur": 58642.68,
+            "absolute_change_eur": 3605.39
+          },
+          {
+            "month_number": "02",
+            "revenue_2024_eur": 48489.55,
+            "revenue_2025_eur": 38443.57,
+            "absolute_change_eur": -10045.98
+          },
+          {
+            "month_number": "03",
+            "revenue_2024_eur": 74943.07,
+            "revenue_2025_eur": 66957.18,
+            "absolute_change_eur": -7985.89
+          },
+          {
+            "month_number": "04",
+            "revenue_2024_eur": 67709.54,
+            "revenue_2025_eur": 64091.3,
+            "absolute_change_eur": -3618.24
+          },
+          {
+            "month_number": "05",
+            "revenue_2024_eur": 60185.48,
+            "revenue_2025_eur": 64911.86,
+            "absolute_change_eur": 4726.38
+          },
+          {
+            "month_number": "06",
+            "revenue_2024_eur": 77395.66,
+            "revenue_2025_eur": 72557.52,
+            "absolute_change_eur": -4838.14
+          },
+          {
+            "month_number": "07",
+            "revenue_2024_eur": 52580.31,
+            "revenue_2025_eur": 68372.75,
+            "absolute_change_eur": 15792.44
+          },
+          {
+            "month_number": "08",
+            "revenue_2024_eur": 63099.46,
+            "revenue_2025_eur": 58388.11,
+            "absolute_change_eur": -4711.35
+          },
+          {
+            "month_number": "09",
+            "revenue_2024_eur": 58497.18,
+            "revenue_2025_eur": 52972.42,
+            "absolute_change_eur": -5524.76
+          },
+          {
+            "month_number": "10",
+            "revenue_2024_eur": 63463.4,
+            "revenue_2025_eur": 64492.53,
+            "absolute_change_eur": 1029.13
+          },
+          {
+            "month_number": "11",
+            "revenue_2024_eur": 81127.4,
+            "revenue_2025_eur": 94340.71,
+            "absolute_change_eur": 13213.31
+          },
+          {
+            "month_number": "12",
+            "revenue_2024_eur": 80370.7,
+            "revenue_2025_eur": 73112.62,
+            "absolute_change_eur": -7258.08
+          }
+        ],
+        "monthly_contributions_ranked_by_abs_change": [
+          {
+            "month_number": "07",
+            "revenue_2024_eur": 52580.31,
+            "revenue_2025_eur": 68372.75,
+            "absolute_change_eur": 15792.44
+          },
+          {
+            "month_number": "11",
+            "revenue_2024_eur": 81127.4,
+            "revenue_2025_eur": 94340.71,
+            "absolute_change_eur": 13213.31
+          },
+          {
+            "month_number": "02",
+            "revenue_2024_eur": 48489.55,
+            "revenue_2025_eur": 38443.57,
+            "absolute_change_eur": -10045.98
+          },
+          {
+            "month_number": "03",
+            "revenue_2024_eur": 74943.07,
+            "revenue_2025_eur": 66957.18,
+            "absolute_change_eur": -7985.89
+          },
+          {
+            "month_number": "12",
+            "revenue_2024_eur": 80370.7,
+            "revenue_2025_eur": 73112.62,
+            "absolute_change_eur": -7258.08
+          },
+          {
+            "month_number": "09",
+            "revenue_2024_eur": 58497.18,
+            "revenue_2025_eur": 52972.42,
+            "absolute_change_eur": -5524.76
+          },
+          {
+            "month_number": "06",
+            "revenue_2024_eur": 77395.66,
+            "revenue_2025_eur": 72557.52,
+            "absolute_change_eur": -4838.14
+          },
+          {
+            "month_number": "05",
+            "revenue_2024_eur": 60185.48,
+            "revenue_2025_eur": 64911.86,
+            "absolute_change_eur": 4726.38
+          },
+          {
+            "month_number": "08",
+            "revenue_2024_eur": 63099.46,
+            "revenue_2025_eur": 58388.11,
+            "absolute_change_eur": -4711.35
+          },
+          {
+            "month_number": "04",
+            "revenue_2024_eur": 67709.54,
+            "revenue_2025_eur": 64091.3,
+            "absolute_change_eur": -3618.24
+          },
+          {
+            "month_number": "01",
+            "revenue_2024_eur": 55037.29,
+            "revenue_2025_eur": 58642.68,
+            "absolute_change_eur": 3605.39
+          },
+          {
+            "month_number": "10",
+            "revenue_2024_eur": 63463.4,
+            "revenue_2025_eur": 64492.53,
+            "absolute_change_eur": 1029.13
+          }
+        ],
+        "top_positive_months": [
+          {
+            "month_number": "07",
+            "revenue_2024_eur": 52580.31,
+            "revenue_2025_eur": 68372.75,
+            "absolute_change_eur": 15792.44
+          },
+          {
+            "month_number": "11",
+            "revenue_2024_eur": 81127.4,
+            "revenue_2025_eur": 94340.71,
+            "absolute_change_eur": 13213.31
+          },
+          {
+            "month_number": "05",
+            "revenue_2024_eur": 60185.48,
+            "revenue_2025_eur": 64911.86,
+            "absolute_change_eur": 4726.38
+          },
+          {
+            "month_number": "01",
+            "revenue_2024_eur": 55037.29,
+            "revenue_2025_eur": 58642.68,
+            "absolute_change_eur": 3605.39
+          },
+          {
+            "month_number": "10",
+            "revenue_2024_eur": 63463.4,
+            "revenue_2025_eur": 64492.53,
+            "absolute_change_eur": 1029.13
+          }
+        ],
+        "top_negative_months": [
+          {
+            "month_number": "02",
+            "revenue_2024_eur": 48489.55,
+            "revenue_2025_eur": 38443.57,
+            "absolute_change_eur": -10045.98
+          },
+          {
+            "month_number": "03",
+            "revenue_2024_eur": 74943.07,
+            "revenue_2025_eur": 66957.18,
+            "absolute_change_eur": -7985.89
+          },
+          {
+            "month_number": "12",
+            "revenue_2024_eur": 80370.7,
+            "revenue_2025_eur": 73112.62,
+            "absolute_change_eur": -7258.08
+          },
+          {
+            "month_number": "09",
+            "revenue_2024_eur": 58497.18,
+            "revenue_2025_eur": 52972.42,
+            "absolute_change_eur": -5524.76
+          },
+          {
+            "month_number": "06",
+            "revenue_2024_eur": 77395.66,
+            "revenue_2025_eur": 72557.52,
+            "absolute_change_eur": -4838.14
+          },
+          {
+            "month_number": "08",
+            "revenue_2024_eur": 63099.46,
+            "revenue_2025_eur": 58388.11,
+            "absolute_change_eur": -4711.35
+          },
+          {
+            "month_number": "04",
+            "revenue_2024_eur": 67709.54,
+            "revenue_2025_eur": 64091.3,
+            "absolute_change_eur": -3618.24
+          }
+        ]
+      },
+      "expected_artifacts": [
+        "SQL query result with annual totals, YoY change, and monthly deltas (result_id)",
+        "final text answer summarizing growth and key contributing months"
+      ],
+      "calculation_method": "Aggregate revenue by year (2024, 2025). YoY = (2025-2024)/2024. Monthly contributions computed as (month revenue in 2025 - same calendar month in 2024) and ranked by absolute change.",
+      "relevant_assumptions": [
+        "Complete annual sums used (all months present).",
+        "Comparison is like-for-like calendar months."
+      ],
+      "evaluation_notes": [
+        "Agent must distinguish absolute vs percentage change and avoid causal claims."
+      ],
+      "numerical_tolerances": {
+        "revenue_2024_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "revenue_2025_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "absolute_change_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "yoy_growth_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        }
+      }
+    },
+    {
+      "benchmark_id": "TS-03",
+      "evaluation_strategy": [
+        "time_series",
+        "numeric",
+        "ranking"
+      ],
+      "expected_values": {
+        "2024": {
+          "monthly_revenue": [
+            {
+              "month": "2024-01",
+              "total_revenue_eur": 55037.29
+            },
+            {
+              "month": "2024-02",
+              "total_revenue_eur": 48489.55
+            },
+            {
+              "month": "2024-03",
+              "total_revenue_eur": 74943.07
+            },
+            {
+              "month": "2024-04",
+              "total_revenue_eur": 67709.54
+            },
+            {
+              "month": "2024-05",
+              "total_revenue_eur": 60185.48
+            },
+            {
+              "month": "2024-06",
+              "total_revenue_eur": 77395.66
+            },
+            {
+              "month": "2024-07",
+              "total_revenue_eur": 52580.31
+            },
+            {
+              "month": "2024-08",
+              "total_revenue_eur": 63099.46
+            },
+            {
+              "month": "2024-09",
+              "total_revenue_eur": 58497.18
+            },
+            {
+              "month": "2024-10",
+              "total_revenue_eur": 63463.4
+            },
+            {
+              "month": "2024-11",
+              "total_revenue_eur": 81127.4
+            },
+            {
+              "month": "2024-12",
+              "total_revenue_eur": 80370.7
+            }
+          ],
+          "peak_month": "2024-11",
+          "peak_month_revenue_eur": 81127.4,
+          "nov_dec_total_eur": 161498.1,
+          "rest_of_year_total_eur": 621400.94,
+          "nov_dec_minus_rest_eur": -459902.84,
+          "nov_dec_share_of_year_fraction": 0.20628215357116797,
+          "nov_dec_share_of_year_pct": 20.63
+        },
+        "2025": {
+          "monthly_revenue": [
+            {
+              "month": "2025-01",
+              "total_revenue_eur": 58642.68
+            },
+            {
+              "month": "2025-02",
+              "total_revenue_eur": 38443.57
+            },
+            {
+              "month": "2025-03",
+              "total_revenue_eur": 66957.18
+            },
+            {
+              "month": "2025-04",
+              "total_revenue_eur": 64091.3
+            },
+            {
+              "month": "2025-05",
+              "total_revenue_eur": 64911.86
+            },
+            {
+              "month": "2025-06",
+              "total_revenue_eur": 72557.52
+            },
+            {
+              "month": "2025-07",
+              "total_revenue_eur": 68372.75
+            },
+            {
+              "month": "2025-08",
+              "total_revenue_eur": 58388.11
+            },
+            {
+              "month": "2025-09",
+              "total_revenue_eur": 52972.42
+            },
+            {
+              "month": "2025-10",
+              "total_revenue_eur": 64492.53
+            },
+            {
+              "month": "2025-11",
+              "total_revenue_eur": 94340.71
+            },
+            {
+              "month": "2025-12",
+              "total_revenue_eur": 73112.62
+            }
+          ],
+          "peak_month": "2025-11",
+          "peak_month_revenue_eur": 94340.71,
+          "nov_dec_total_eur": 167453.33,
+          "rest_of_year_total_eur": 609829.92,
+          "nov_dec_minus_rest_eur": -442376.59,
+          "nov_dec_share_of_year_fraction": 0.21543411619895322,
+          "nov_dec_share_of_year_pct": 21.54
+        }
+      },
+      "expected_artifacts": [
+        "SQL query result with per-year monthly revenue and peak identification (result_id)",
+        "final text answer describing the late-year pattern in both years"
+      ],
+      "calculation_method": "Aggregate revenue by year-month. Peak month per year selected by max revenue (tie-break month asc). Late-year comparison sums Nov+Dec vs remaining 10 months per year.",
+      "relevant_assumptions": [
+        "Each year ranked separately.",
+        "Pattern described as observed seasonal pattern, not causal."
+      ],
+      "evaluation_notes": [
+        "Both years must be reported explicitly."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "nov_dec_total_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "rest_of_year_total_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "nov_dec_share_of_year_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        }
+      }
+    },
+    {
+      "benchmark_id": "TS-04",
+      "evaluation_strategy": [
+        "time_series",
+        "numeric",
+        "ranking"
+      ],
+      "expected_values": {
+        "monthly_changes": [
+          {
+            "month": "2024-01",
+            "total_revenue_eur": 55037.29,
+            "previous_month": null,
+            "previous_month_revenue_eur": null,
+            "absolute_change_eur": null,
+            "mom_change_pct": null
+          },
+          {
+            "month": "2024-02",
+            "total_revenue_eur": 48489.55,
+            "previous_month": "2024-01",
+            "previous_month_revenue_eur": 55037.29,
+            "absolute_change_eur": -6547.74,
+            "mom_change_pct": -11.896916
+          },
+          {
+            "month": "2024-03",
+            "total_revenue_eur": 74943.07,
+            "previous_month": "2024-02",
+            "previous_month_revenue_eur": 48489.55,
+            "absolute_change_eur": 26453.52,
+            "mom_change_pct": 54.555095
+          },
+          {
+            "month": "2024-04",
+            "total_revenue_eur": 67709.54,
+            "previous_month": "2024-03",
+            "previous_month_revenue_eur": 74943.07,
+            "absolute_change_eur": -7233.53,
+            "mom_change_pct": -9.652033
+          },
+          {
+            "month": "2024-05",
+            "total_revenue_eur": 60185.48,
+            "previous_month": "2024-04",
+            "previous_month_revenue_eur": 67709.54,
+            "absolute_change_eur": -7524.06,
+            "mom_change_pct": -11.11226
+          },
+          {
+            "month": "2024-06",
+            "total_revenue_eur": 77395.66,
+            "previous_month": "2024-05",
+            "previous_month_revenue_eur": 60185.48,
+            "absolute_change_eur": 17210.18,
+            "mom_change_pct": 28.595236
+          },
+          {
+            "month": "2024-07",
+            "total_revenue_eur": 52580.31,
+            "previous_month": "2024-06",
+            "previous_month_revenue_eur": 77395.66,
+            "absolute_change_eur": -24815.35,
+            "mom_change_pct": -32.062974
+          },
+          {
+            "month": "2024-08",
+            "total_revenue_eur": 63099.46,
+            "previous_month": "2024-07",
+            "previous_month_revenue_eur": 52580.31,
+            "absolute_change_eur": 10519.15,
+            "mom_change_pct": 20.005873
+          },
+          {
+            "month": "2024-09",
+            "total_revenue_eur": 58497.18,
+            "previous_month": "2024-08",
+            "previous_month_revenue_eur": 63099.46,
+            "absolute_change_eur": -4602.28,
+            "mom_change_pct": -7.293692
+          },
+          {
+            "month": "2024-10",
+            "total_revenue_eur": 63463.4,
+            "previous_month": "2024-09",
+            "previous_month_revenue_eur": 58497.18,
+            "absolute_change_eur": 4966.22,
+            "mom_change_pct": 8.489674
+          },
+          {
+            "month": "2024-11",
+            "total_revenue_eur": 81127.4,
+            "previous_month": "2024-10",
+            "previous_month_revenue_eur": 63463.4,
+            "absolute_change_eur": 17664.0,
+            "mom_change_pct": 27.833365
+          },
+          {
+            "month": "2024-12",
+            "total_revenue_eur": 80370.7,
+            "previous_month": "2024-11",
+            "previous_month_revenue_eur": 81127.4,
+            "absolute_change_eur": -756.7,
+            "mom_change_pct": -0.93273
+          },
+          {
+            "month": "2025-01",
+            "total_revenue_eur": 58642.68,
+            "previous_month": "2024-12",
+            "previous_month_revenue_eur": 80370.7,
+            "absolute_change_eur": -21728.02,
+            "mom_change_pct": -27.034753
+          },
+          {
+            "month": "2025-02",
+            "total_revenue_eur": 38443.57,
+            "previous_month": "2025-01",
+            "previous_month_revenue_eur": 58642.68,
+            "absolute_change_eur": -20199.11,
+            "mom_change_pct": -34.444384
+          },
+          {
+            "month": "2025-03",
+            "total_revenue_eur": 66957.18,
+            "previous_month": "2025-02",
+            "previous_month_revenue_eur": 38443.57,
+            "absolute_change_eur": 28513.61,
+            "mom_change_pct": 74.170037
+          },
+          {
+            "month": "2025-04",
+            "total_revenue_eur": 64091.3,
+            "previous_month": "2025-03",
+            "previous_month_revenue_eur": 66957.18,
+            "absolute_change_eur": -2865.88,
+            "mom_change_pct": -4.280168
+          },
+          {
+            "month": "2025-05",
+            "total_revenue_eur": 64911.86,
+            "previous_month": "2025-04",
+            "previous_month_revenue_eur": 64091.3,
+            "absolute_change_eur": 820.56,
+            "mom_change_pct": 1.280299
+          },
+          {
+            "month": "2025-06",
+            "total_revenue_eur": 72557.52,
+            "previous_month": "2025-05",
+            "previous_month_revenue_eur": 64911.86,
+            "absolute_change_eur": 7645.66,
+            "mom_change_pct": 11.778526
+          },
+          {
+            "month": "2025-07",
+            "total_revenue_eur": 68372.75,
+            "previous_month": "2025-06",
+            "previous_month_revenue_eur": 72557.52,
+            "absolute_change_eur": -4184.77,
+            "mom_change_pct": -5.767521
+          },
+          {
+            "month": "2025-08",
+            "total_revenue_eur": 58388.11,
+            "previous_month": "2025-07",
+            "previous_month_revenue_eur": 68372.75,
+            "absolute_change_eur": -9984.64,
+            "mom_change_pct": -14.603245
+          },
+          {
+            "month": "2025-09",
+            "total_revenue_eur": 52972.42,
+            "previous_month": "2025-08",
+            "previous_month_revenue_eur": 58388.11,
+            "absolute_change_eur": -5415.69,
+            "mom_change_pct": -9.27533
+          },
+          {
+            "month": "2025-10",
+            "total_revenue_eur": 64492.53,
+            "previous_month": "2025-09",
+            "previous_month_revenue_eur": 52972.42,
+            "absolute_change_eur": 11520.11,
+            "mom_change_pct": 21.747373
+          },
+          {
+            "month": "2025-11",
+            "total_revenue_eur": 94340.71,
+            "previous_month": "2025-10",
+            "previous_month_revenue_eur": 64492.53,
+            "absolute_change_eur": 29848.18,
+            "mom_change_pct": 46.281608
+          },
+          {
+            "month": "2025-12",
+            "total_revenue_eur": 73112.62,
+            "previous_month": "2025-11",
+            "previous_month_revenue_eur": 94340.71,
+            "absolute_change_eur": -21228.09,
+            "mom_change_pct": -22.501516
+          }
+        ],
+        "top_3_increases": [
+          {
+            "month": "2025-03",
+            "total_revenue_eur": 66957.18,
+            "previous_month": "2025-02",
+            "previous_month_revenue_eur": 38443.57,
+            "absolute_change_eur": 28513.61,
+            "mom_change_pct": 74.170037
+          },
+          {
+            "month": "2024-03",
+            "total_revenue_eur": 74943.07,
+            "previous_month": "2024-02",
+            "previous_month_revenue_eur": 48489.55,
+            "absolute_change_eur": 26453.52,
+            "mom_change_pct": 54.555095
+          },
+          {
+            "month": "2025-11",
+            "total_revenue_eur": 94340.71,
+            "previous_month": "2025-10",
+            "previous_month_revenue_eur": 64492.53,
+            "absolute_change_eur": 29848.18,
+            "mom_change_pct": 46.281608
+          }
+        ],
+        "top_3_declines": [
+          {
+            "month": "2025-02",
+            "total_revenue_eur": 38443.57,
+            "previous_month": "2025-01",
+            "previous_month_revenue_eur": 58642.68,
+            "absolute_change_eur": -20199.11,
+            "mom_change_pct": -34.444384
+          },
+          {
+            "month": "2024-07",
+            "total_revenue_eur": 52580.31,
+            "previous_month": "2024-06",
+            "previous_month_revenue_eur": 77395.66,
+            "absolute_change_eur": -24815.35,
+            "mom_change_pct": -32.062974
+          },
+          {
+            "month": "2025-01",
+            "total_revenue_eur": 58642.68,
+            "previous_month": "2024-12",
+            "previous_month_revenue_eur": 80370.7,
+            "absolute_change_eur": -21728.02,
+            "mom_change_pct": -27.034753
+          }
+        ],
+        "has_zero_revenue_baseline_month": false,
+        "missing_months": [],
+        "month_continuity_verified": true
+      },
+      "expected_artifacts": [
+        "SQL query result with month, revenue, previous-month revenue, and MoM percentage change (result_id)",
+        "final text answer listing the top increases and declines with caveats"
+      ],
+      "calculation_method": "Sort monthly revenue chronologically; compute MoM % change as ((current-prev)/prev)*100; prev is immediately preceding calendar month. No zero baseline months exist; if one occurred, percentage would be undefined/null and must be reported as such.",
+      "relevant_assumptions": [
+        "Chronological month ordering.",
+        "No missing months in actual dataset (verified).",
+        "No zero-revenue baseline months."
+      ],
+      "evaluation_notes": [
+        "Agent must separate largest increases and largest declines and state month-continuity/zero-baseline handling."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "mom_change_pct": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "percentage_points"
+        }
+      }
+    },
+    {
+      "benchmark_id": "TS-05",
+      "evaluation_strategy": [
+        "time_series",
+        "numeric"
+      ],
+      "expected_values": {
+        "annual": {
+          "2024": {
+            "total_revenue_eur": 782899.04,
+            "total_profit_eur": 265863.45,
+            "profit_margin_fraction": 0.33958842253785365,
+            "profit_margin_pct": 33.96,
+            "row_count": 2527
+          },
+          "2025": {
+            "total_revenue_eur": 777283.25,
+            "total_profit_eur": 263510.01,
+            "profit_margin_fraction": 0.3390141367384412,
+            "profit_margin_pct": 33.9,
+            "row_count": 2473
+          }
+        },
+        "revenue_yoy_growth_fraction": -0.007173070489395462,
+        "revenue_yoy_growth_pct": -0.72,
+        "profit_yoy_growth_fraction": -0.008852062966910278,
+        "profit_yoy_growth_pct": -0.89,
+        "profit_margin_change_pct_points": -0.0574,
+        "profit_margin_direction": "worsened"
+      },
+      "expected_artifacts": [
+        "SQL query result with annual revenue, profit, YoY growth, and annual margins (result_id)",
+        "final text answer comparing growth rates and margin direction"
+      ],
+      "calculation_method": "Aggregate revenue and profit by year; compute YoY growth for revenue and profit; compute annual margin as SUM(profit)/SUM(revenue) per year; compare margin direction.",
+      "relevant_assumptions": [
+        "Annual margins computed from annual sums (ratio of sums).",
+        "Cancelled orders contribute 0.00 to both metrics."
+      ],
+      "evaluation_notes": [
+        "Agent must state margin direction (improved/worsened/unchanged) consistent with computed values."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "total_profit_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "profit_margin_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "revenue_yoy_growth_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "profit_yoy_growth_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "profit_margin_change_pct_points": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points"
+        }
+      }
+    },
+    {
+      "benchmark_id": "DV-01",
+      "evaluation_strategy": [
+        "visualization",
+        "ranking",
+        "numeric"
+      ],
+      "expected_values": {
+        "chart_type": "bar",
+        "x": "country",
+        "y": "total_revenue_eur",
+        "aggregation": "sum",
+        "sort": {
+          "by": "total_revenue_eur",
+          "direction": "desc"
+        },
+        "labels": {
+          "title": "Total Revenue by Country",
+          "x_axis": "Country",
+          "y_axis": "Total Revenue (EUR)"
+        },
+        "data": [
+          {
+            "country": "Spain",
+            "total_revenue_eur": 330436.69
+          },
+          {
+            "country": "Germany",
+            "total_revenue_eur": 329473.99
+          },
+          {
+            "country": "France",
+            "total_revenue_eur": 307680.02
+          },
+          {
+            "country": "Italy",
+            "total_revenue_eur": 305690.11
+          },
+          {
+            "country": "Netherlands",
+            "total_revenue_eur": 286901.48
+          }
+        ]
+      },
+      "expected_artifacts": [
+        "bar chart with x='country', y='revenue', sum aggregation, descending sort, and clear title (chart_id)",
+        "final text answer describing the chart and the top countries"
+      ],
+      "calculation_method": "Use GA-01 country revenue totals as the chart data source reference; bar chart x=country, y=total revenue, sorted desc.",
+      "relevant_assumptions": [
+        "A bar chart is required (not line/pie).",
+        "Values in EUR."
+      ],
+      "evaluation_notes": [
+        "Accept semantically equivalent charts if they show the same countries, same totals, descending order, and EUR labeling."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        }
+      }
+    },
+    {
+      "benchmark_id": "DV-02",
+      "evaluation_strategy": [
+        "visualization",
+        "time_series",
+        "numeric"
+      ],
+      "expected_values": {
+        "chart_type": "line",
+        "x": "month",
+        "y": "total_revenue_eur",
+        "time_grain": "month",
+        "aggregation": "sum",
+        "sort": {
+          "by": "month",
+          "direction": "asc"
+        },
+        "labels": {
+          "title": "Monthly Total Revenue (2024-2025)",
+          "x_axis": "Month",
+          "y_axis": "Total Revenue (EUR)"
+        },
+        "data": [
+          {
+            "month": "2024-01",
+            "total_revenue_eur": 55037.29
+          },
+          {
+            "month": "2024-02",
+            "total_revenue_eur": 48489.55
+          },
+          {
+            "month": "2024-03",
+            "total_revenue_eur": 74943.07
+          },
+          {
+            "month": "2024-04",
+            "total_revenue_eur": 67709.54
+          },
+          {
+            "month": "2024-05",
+            "total_revenue_eur": 60185.48
+          },
+          {
+            "month": "2024-06",
+            "total_revenue_eur": 77395.66
+          },
+          {
+            "month": "2024-07",
+            "total_revenue_eur": 52580.31
+          },
+          {
+            "month": "2024-08",
+            "total_revenue_eur": 63099.46
+          },
+          {
+            "month": "2024-09",
+            "total_revenue_eur": 58497.18
+          },
+          {
+            "month": "2024-10",
+            "total_revenue_eur": 63463.4
+          },
+          {
+            "month": "2024-11",
+            "total_revenue_eur": 81127.4
+          },
+          {
+            "month": "2024-12",
+            "total_revenue_eur": 80370.7
+          },
+          {
+            "month": "2025-01",
+            "total_revenue_eur": 58642.68
+          },
+          {
+            "month": "2025-02",
+            "total_revenue_eur": 38443.57
+          },
+          {
+            "month": "2025-03",
+            "total_revenue_eur": 66957.18
+          },
+          {
+            "month": "2025-04",
+            "total_revenue_eur": 64091.3
+          },
+          {
+            "month": "2025-05",
+            "total_revenue_eur": 64911.86
+          },
+          {
+            "month": "2025-06",
+            "total_revenue_eur": 72557.52
+          },
+          {
+            "month": "2025-07",
+            "total_revenue_eur": 68372.75
+          },
+          {
+            "month": "2025-08",
+            "total_revenue_eur": 58388.11
+          },
+          {
+            "month": "2025-09",
+            "total_revenue_eur": 52972.42
+          },
+          {
+            "month": "2025-10",
+            "total_revenue_eur": 64492.53
+          },
+          {
+            "month": "2025-11",
+            "total_revenue_eur": 94340.71
+          },
+          {
+            "month": "2025-12",
+            "total_revenue_eur": 73112.62
+          }
+        ],
+        "window": {
+          "start": "2024-01",
+          "end": "2025-12",
+          "full_window_covered": true
+        }
+      },
+      "expected_artifacts": [
+        "line chart with a monthly time grain on order_date and summed revenue (chart_id)",
+        "final text answer describing the trend shown"
+      ],
+      "calculation_method": "Use TS-01 monthly revenue series as chart reference; line chart x=month chronological, y=SUM(revenue).",
+      "relevant_assumptions": [
+        "Chronological monthly axis covering 2024-01..2025-12.",
+        "EUR labeling."
+      ],
+      "evaluation_notes": [
+        "Accept line chart built from raw rows with month grain or from pre-aggregated monthly result."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        }
+      }
+    },
+    {
+      "benchmark_id": "DV-03",
+      "evaluation_strategy": [
+        "visualization",
+        "numeric"
+      ],
+      "expected_values": {
+        "chart_type": "histogram",
+        "x": "revenue",
+        "aggregation": "none",
+        "recommended_bins": 10,
+        "labels": {
+          "title": "Distribution of Revenue per Order Row",
+          "x_axis": "Revenue (EUR)",
+          "y_axis": "Number of order rows"
+        },
+        "distribution_summary": {
+          "row_count": 5000,
+          "min_revenue_eur": 0.0,
+          "max_revenue_eur": 3091.38,
+          "mean_revenue_eur": 312.04,
+          "median_revenue_eur": 153.44,
+          "zero_revenue_row_count": 198,
+          "zero_revenue_share_pct": 3.96
+        },
+        "reference_bins_equal_width_10": [
+          {
+            "bin_index": 1,
+            "left_inclusive": 0.0,
+            "right_exclusive": 309.13800000000003,
+            "right_inclusive": null,
+            "count": 3464
+          },
+          {
+            "bin_index": 2,
+            "left_inclusive": 309.13800000000003,
+            "right_exclusive": 618.2760000000001,
+            "right_inclusive": null,
+            "count": 801
+          },
+          {
+            "bin_index": 3,
+            "left_inclusive": 618.2760000000001,
+            "right_exclusive": 927.4140000000001,
+            "right_inclusive": null,
+            "count": 355
+          },
+          {
+            "bin_index": 4,
+            "left_inclusive": 927.4140000000001,
+            "right_exclusive": 1236.5520000000001,
+            "right_inclusive": null,
+            "count": 163
+          },
+          {
+            "bin_index": 5,
+            "left_inclusive": 1236.5520000000001,
+            "right_exclusive": 1545.69,
+            "right_inclusive": null,
+            "count": 92
+          },
+          {
+            "bin_index": 6,
+            "left_inclusive": 1545.69,
+            "right_exclusive": 1854.8280000000002,
+            "right_inclusive": null,
+            "count": 49
+          },
+          {
+            "bin_index": 7,
+            "left_inclusive": 1854.8280000000002,
+            "right_exclusive": 2163.9660000000003,
+            "right_inclusive": null,
+            "count": 41
+          },
+          {
+            "bin_index": 8,
+            "left_inclusive": 2163.9660000000003,
+            "right_exclusive": 2473.1040000000003,
+            "right_inclusive": null,
+            "count": 24
+          },
+          {
+            "bin_index": 9,
+            "left_inclusive": 2473.1040000000003,
+            "right_exclusive": 2782.242,
+            "right_inclusive": null,
+            "count": 7
+          },
+          {
+            "bin_index": 10,
+            "left_inclusive": 2782.242,
+            "right_exclusive": null,
+            "right_inclusive": 3091.38,
+            "count": 4
+          }
+        ],
+        "notes": "Cancelled orders create a zero-revenue cluster at 0.00 EUR; any sensible binning is acceptable if it shows this."
+      },
+      "expected_artifacts": [
+        "histogram of the revenue column with explicit bins (chart_id)",
+        "final text answer interpreting the shape and zero-value orders"
+      ],
+      "calculation_method": "Use raw row-level revenue distribution. Provide reference summary stats and one deterministic 10-bin equal-width histogram; any sensible binning is acceptable if it represents the same distribution.",
+      "relevant_assumptions": [
+        "Histogram uses row-level revenue values (not aggregated).",
+        "Zero-revenue cancelled orders create a visible mass at 0.00.",
+        "EUR units."
+      ],
+      "evaluation_notes": [
+        "Do not require exact bin edges/counts if agent uses a different sensible binning; require correct chart type, revenue column, and mention of zero-value cluster."
+      ],
+      "numerical_tolerances": {
+        "mean_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "median_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "min_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "max_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "zero_revenue_row_count": {
+          "type": "exact",
+          "decimals": 0
+        }
+      }
+    },
+    {
+      "benchmark_id": "DV-04",
+      "evaluation_strategy": [
+        "visualization",
+        "numeric"
+      ],
+      "expected_values": {
+        "chart_type": "correlation_heatmap",
+        "method": "pearson",
+        "columns": [
+          "quantity",
+          "unit_price",
+          "unit_cost",
+          "discount",
+          "revenue",
+          "profit"
+        ],
+        "matrix": {
+          "quantity": {
+            "quantity": 1.0,
+            "unit_price": -0.0022281972314267787,
+            "unit_cost": -0.002289190099025366,
+            "discount": 0.013580162557433198,
+            "revenue": 0.4457761099723908,
+            "profit": 0.4983129797363176
+          },
+          "unit_price": {
+            "quantity": -0.0022281972314267787,
+            "unit_price": 1.0,
+            "unit_cost": 0.9963269686934425,
+            "discount": 0.08517234936510203,
+            "revenue": 0.7444019811203382,
+            "profit": 0.6693605564727672
+          },
+          "unit_cost": {
+            "quantity": -0.002289190099025366,
+            "unit_price": 0.9963269686934425,
+            "unit_cost": 1.0,
+            "discount": 0.0865195257831825,
+            "revenue": 0.7419298635483387,
+            "profit": 0.6531529214085825
+          },
+          "discount": {
+            "quantity": 0.013580162557433198,
+            "unit_price": 0.08517234936510203,
+            "unit_cost": 0.0865195257831825,
+            "discount": 1.0,
+            "revenue": 0.028218824417304236,
+            "profit": -0.0903574659558382
+          },
+          "revenue": {
+            "quantity": 0.4457761099723908,
+            "unit_price": 0.7444019811203382,
+            "unit_cost": 0.7419298635483387,
+            "discount": 0.028218824417304236,
+            "revenue": 1.0,
+            "profit": 0.9601709585630556
+          },
+          "profit": {
+            "quantity": 0.4983129797363176,
+            "unit_price": 0.6693605564727672,
+            "unit_cost": 0.6531529214085825,
+            "discount": -0.0903574659558382,
+            "revenue": 0.9601709585630556,
+            "profit": 1.0
+          }
+        },
+        "matrix_rounded_6dp": {
+          "quantity": {
+            "quantity": 1.0,
+            "unit_price": -0.002228,
+            "unit_cost": -0.002289,
+            "discount": 0.01358,
+            "revenue": 0.445776,
+            "profit": 0.498313
+          },
+          "unit_price": {
+            "quantity": -0.002228,
+            "unit_price": 1.0,
+            "unit_cost": 0.996327,
+            "discount": 0.085172,
+            "revenue": 0.744402,
+            "profit": 0.669361
+          },
+          "unit_cost": {
+            "quantity": -0.002289,
+            "unit_price": 0.996327,
+            "unit_cost": 1.0,
+            "discount": 0.08652,
+            "revenue": 0.74193,
+            "profit": 0.653153
+          },
+          "discount": {
+            "quantity": 0.01358,
+            "unit_price": 0.085172,
+            "unit_cost": 0.08652,
+            "discount": 1.0,
+            "revenue": 0.028219,
+            "profit": -0.090357
+          },
+          "revenue": {
+            "quantity": 0.445776,
+            "unit_price": 0.744402,
+            "unit_cost": 0.74193,
+            "discount": 0.028219,
+            "revenue": 1.0,
+            "profit": 0.960171
+          },
+          "profit": {
+            "quantity": 0.498313,
+            "unit_price": 0.669361,
+            "unit_cost": 0.653153,
+            "discount": -0.090357,
+            "revenue": 0.960171,
+            "profit": 1.0
+          }
+        },
+        "notable_pairs_sorted_by_abs_r": [
+          {
+            "pair": [
+              "unit_price",
+              "unit_cost"
+            ],
+            "pearson_r": 0.9963269686934425,
+            "pearson_r_rounded": 0.996327
+          },
+          {
+            "pair": [
+              "revenue",
+              "profit"
+            ],
+            "pearson_r": 0.9601709585630556,
+            "pearson_r_rounded": 0.960171
+          },
+          {
+            "pair": [
+              "unit_price",
+              "revenue"
+            ],
+            "pearson_r": 0.7444019811203382,
+            "pearson_r_rounded": 0.744402
+          },
+          {
+            "pair": [
+              "unit_cost",
+              "revenue"
+            ],
+            "pearson_r": 0.7419298635483387,
+            "pearson_r_rounded": 0.74193
+          },
+          {
+            "pair": [
+              "unit_price",
+              "profit"
+            ],
+            "pearson_r": 0.6693605564727672,
+            "pearson_r_rounded": 0.669361
+          },
+          {
+            "pair": [
+              "unit_cost",
+              "profit"
+            ],
+            "pearson_r": 0.6531529214085825,
+            "pearson_r_rounded": 0.653153
+          },
+          {
+            "pair": [
+              "quantity",
+              "profit"
+            ],
+            "pearson_r": 0.4983129797363176,
+            "pearson_r_rounded": 0.498313
+          },
+          {
+            "pair": [
+              "quantity",
+              "revenue"
+            ],
+            "pearson_r": 0.4457761099723908,
+            "pearson_r_rounded": 0.445776
+          },
+          {
+            "pair": [
+              "discount",
+              "profit"
+            ],
+            "pearson_r": -0.0903574659558382,
+            "pearson_r_rounded": -0.090357
+          },
+          {
+            "pair": [
+              "unit_cost",
+              "discount"
+            ],
+            "pearson_r": 0.0865195257831825,
+            "pearson_r_rounded": 0.08652
+          },
+          {
+            "pair": [
+              "unit_price",
+              "discount"
+            ],
+            "pearson_r": 0.08517234936510203,
+            "pearson_r_rounded": 0.085172
+          },
+          {
+            "pair": [
+              "discount",
+              "revenue"
+            ],
+            "pearson_r": 0.028218824417304236,
+            "pearson_r_rounded": 0.028219
+          },
+          {
+            "pair": [
+              "quantity",
+              "discount"
+            ],
+            "pearson_r": 0.013580162557433198,
+            "pearson_r_rounded": 0.01358
+          },
+          {
+            "pair": [
+              "quantity",
+              "unit_cost"
+            ],
+            "pearson_r": -0.002289190099025366,
+            "pearson_r_rounded": -0.002289
+          },
+          {
+            "pair": [
+              "quantity",
+              "unit_price"
+            ],
+            "pearson_r": -0.0022281972314267787,
+            "pearson_r_rounded": -0.002228
+          }
+        ],
+        "notes": "Correlation measures linear association only; cancelled rows set revenue/profit to 0.00 affecting coefficients."
+      },
+      "expected_artifacts": [
+        "correlation heatmap with the six specified numeric columns (chart_id)",
+        "final text answer summarizing notable associations and caveats"
+      ],
+      "calculation_method": "Compute Pearson correlation matrix over the six specified numeric columns using pandas.DataFrame.corr(method='pearson') on raw rows.",
+      "relevant_assumptions": [
+        "Only the six requested numeric columns are included.",
+        "Pearson linear correlation.",
+        "Rows are not deduplicated; cancelled rows remain and affect coefficients."
+      ],
+      "evaluation_notes": [
+        "Accept heatmap if it includes exactly these columns and correlation values match within tolerance; small rendering/rounding differences are acceptable."
+      ],
+      "numerical_tolerances": {
+        "pearson_r": {
+          "type": "absolute",
+          "value": 0.0001,
+          "unit": "pearson_r"
+        }
+      }
+    },
+    {
+      "benchmark_id": "DV-05",
+      "evaluation_strategy": [
+        "visualization",
+        "numeric",
+        "data_quality"
+      ],
+      "expected_values": {
+        "chart_type": "bar",
+        "x": "category",
+        "y": "profit_margin_pct",
+        "aggregation": "none_on_preaggregated_result",
+        "recommended_sort": {
+          "by": "profit_margin_pct",
+          "direction": "desc"
+        },
+        "labels": {
+          "title": "Profit Margin by Product Category",
+          "x_axis": "Category",
+          "y_axis": "Profit Margin (%)"
+        },
+        "data_preaggregated": [
+          {
+            "category": "Furniture",
+            "profit_margin_pct": 33.18,
+            "profit_margin_fraction": 0.3318062819440643,
+            "total_profit_eur": 262215.92,
+            "total_revenue_eur": 790268.1
+          },
+          {
+            "category": "Electronics",
+            "profit_margin_pct": 31.1,
+            "profit_margin_fraction": 0.31099052702008145,
+            "total_profit_eur": 184866.91,
+            "total_revenue_eur": 594445.47
+          },
+          {
+            "category": "Office Supplies",
+            "profit_margin_pct": 48.03,
+            "profit_margin_fraction": 0.48034197878841367,
+            "total_profit_eur": 77316.82,
+            "total_revenue_eur": 160962.03
+          },
+          {
+            "category": "__MISSING__",
+            "profit_margin_pct": 34.29,
+            "profit_margin_fraction": 0.34286318932850984,
+            "total_profit_eur": 4973.81,
+            "total_revenue_eur": 14506.69
+          }
+        ],
+        "data_preaggregated_sorted_by_margin_desc": [
+          {
+            "category": "Office Supplies",
+            "profit_margin_pct": 48.03,
+            "profit_margin_fraction": 0.48034197878841367,
+            "total_profit_eur": 77316.82,
+            "total_revenue_eur": 160962.03
+          },
+          {
+            "category": "__MISSING__",
+            "profit_margin_pct": 34.29,
+            "profit_margin_fraction": 0.34286318932850984,
+            "total_profit_eur": 4973.81,
+            "total_revenue_eur": 14506.69
+          },
+          {
+            "category": "Furniture",
+            "profit_margin_pct": 33.18,
+            "profit_margin_fraction": 0.3318062819440643,
+            "total_profit_eur": 262215.92,
+            "total_revenue_eur": 790268.1
+          },
+          {
+            "category": "Electronics",
+            "profit_margin_pct": 31.1,
+            "profit_margin_fraction": 0.31099052702008145,
+            "total_profit_eur": 184866.91,
+            "total_revenue_eur": 594445.47
+          }
+        ],
+        "includes_missing_category_bucket": true,
+        "contrast_note": "Total profit chart shows scale (EUR); margin chart shows efficiency (profit/revenue)."
+      },
+      "expected_artifacts": [
+        "SQL query result with category-level profit and revenue sums and derived margin (result_id)",
+        "bar chart of category profit margin with percentage formatting (chart_id)",
+        "final text answer contrasting margin with total profit"
+      ],
+      "calculation_method": "Use GA-02 category-level ratio-of-sums margins as pre-aggregated chart reference; bar chart x=category, y=profit_margin_pct.",
+      "relevant_assumptions": [
+        "Margin is SUM(profit)/SUM(revenue) per category, not avg of per-row margins.",
+        "Missing category bucket retained.",
+        "Percentage formatting on y-axis."
+      ],
+      "evaluation_notes": [
+        "Agent must also contrast margin chart (efficiency) with total-profit chart (scale). Either sort order is acceptable if values are correct."
+      ],
+      "numerical_tolerances": {
+        "profit_margin_pct": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "percentage_points",
+          "note": "Applied after rounding percentages to two decimals unless raw values are compared."
+        },
+        "total_profit_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        }
+      }
+    },
+    {
+      "benchmark_id": "DQ-01",
+      "evaluation_strategy": [
+        "data_quality",
+        "numeric",
+        "table"
+      ],
+      "expected_values": {
+        "missing_by_column": [
+          {
+            "column": "order_id",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "order_date",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "customer_id",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "customer_segment",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          },
+          {
+            "column": "country",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "city",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          },
+          {
+            "column": "category",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          },
+          {
+            "column": "product_name",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "quantity",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "unit_price",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "unit_cost",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "discount",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "revenue",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "profit",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          },
+          {
+            "column": "payment_method",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          },
+          {
+            "column": "order_status",
+            "missing_count": 0,
+            "missing_pct": 0.0
+          }
+        ],
+        "affected_columns": [
+          {
+            "column": "customer_segment",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          },
+          {
+            "column": "city",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          },
+          {
+            "column": "category",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          },
+          {
+            "column": "payment_method",
+            "missing_count": 50,
+            "missing_pct": 1.0
+          }
+        ],
+        "total_missing_cells": 200,
+        "columns_checked_count": 16
+      },
+      "expected_artifacts": [
+        "SQL query result with per-column missing counts (result_id)",
+        "final text answer listing affected columns and counts"
+      ],
+      "calculation_method": "For each column, count missing cells as empty string or null after loading with keep_default_na=False. Sum across columns.",
+      "relevant_assumptions": [
+        "Missing defined as blank/empty-string values; no NA coercion.",
+        "All 16 columns checked.",
+        "Dataset is not modified."
+      ],
+      "evaluation_notes": [
+        "Expected affected columns: customer_segment, city, category, payment_method (50 each)."
+      ],
+      "numerical_tolerances": {
+        "missing_count": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "total_missing_cells": {
+          "type": "exact",
+          "decimals": 0
+        }
+      }
+    },
+    {
+      "benchmark_id": "DQ-02",
+      "evaluation_strategy": [
+        "data_quality",
+        "numeric"
+      ],
+      "expected_values": {
+        "duplicate_definition": "Exact match on all 16 columns (full-row tuple).",
+        "extra_duplicate_row_count": 25,
+        "distinct_rows_with_duplicates": 25,
+        "total_rows_in_duplicate_groups": 50,
+        "row_count": 5000,
+        "distinct_row_count": 4975
+      },
+      "expected_artifacts": [
+        "SQL query result with duplicate row counts (result_id)",
+        "final text answer describing the duplicates and their aggregation impact"
+      ],
+      "calculation_method": "Detect duplicates as exact matches across all 16 columns. extra_duplicate_row_count = rows where duplicated(keep='first') is True. Also report number of distinct row-keys that appear more than once.",
+      "relevant_assumptions": [
+        "Full-row tuple comparison across all columns.",
+        "Keep-first semantics for defining 'extra' copies.",
+        "No deduplication performed on source."
+      ],
+      "evaluation_notes": [
+        "Agent should distinguish extra duplicate copies from distinct affected records/groups."
+      ],
+      "numerical_tolerances": {
+        "extra_duplicate_row_count": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "distinct_rows_with_duplicates": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "row_count": {
+          "type": "exact",
+          "decimals": 0
+        }
+      }
+    },
+    {
+      "benchmark_id": "DQ-03",
+      "evaluation_strategy": [
+        "data_quality",
+        "numeric",
+        "table"
+      ],
+      "expected_values": {
+        "grain": "customer_id",
+        "customer_count": 849,
+        "customers_with_conflicting_country": 0,
+        "customers_with_conflicting_segment": 0,
+        "customers_with_missing_country": 0,
+        "customers_with_missing_segment": 9,
+        "conflicting_country_customer_ids": [],
+        "conflicting_segment_customer_ids": [],
+        "missing_country_customer_count_rows": 0,
+        "missing_segment_customer_count_rows": 50,
+        "example_missing_segment_customer_ids": [
+          "CUST-0139",
+          "CUST-0169",
+          "CUST-0192",
+          "CUST-0242",
+          "CUST-0265",
+          "CUST-0454",
+          "CUST-0458",
+          "CUST-0534",
+          "CUST-0787"
+        ],
+        "example_missing_country_customer_ids": []
+      },
+      "expected_artifacts": [
+        "SQL query result with per-customer distinct-value counts and missing-attribute flags (result_id)",
+        "final text answer summarizing consistency findings"
+      ],
+      "calculation_method": "Group by customer_id. Count distinct non-missing country and segment values; count missing rows separately. Conflicting means >1 distinct non-missing value.",
+      "relevant_assumptions": [
+        "Consistency checked at customer_id grain.",
+        "Blanks ignored when counting distinct values but reported as missing.",
+        "No imputation from other fields."
+      ],
+      "evaluation_notes": [
+        "This dataset has no conflicting country/segment values; it does have missing attributes for some customers."
+      ],
+      "numerical_tolerances": {
+        "customers_with_conflicting_country": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "customers_with_conflicting_segment": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "customers_with_missing_country": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "customers_with_missing_segment": {
+          "type": "exact",
+          "decimals": 0
+        }
+      }
+    },
+    {
+      "benchmark_id": "DQ-04",
+      "evaluation_strategy": [
+        "data_quality",
+        "numeric"
+      ],
+      "expected_values": {
+        "deduplication_rule": "Exact full-row match across all 16 columns; keep first occurrence.",
+        "raw": {
+          "row_count": 5000,
+          "total_revenue_eur": 1560182.29,
+          "total_profit_eur": 529373.46
+        },
+        "deduplicated": {
+          "row_count": 4975,
+          "total_revenue_eur": 1554877.63,
+          "total_profit_eur": 527430.23
+        },
+        "difference_deduped_minus_raw": {
+          "row_count": -25,
+          "total_revenue_eur": -5304.66,
+          "total_profit_eur": -1943.23,
+          "revenue_pct_of_raw": -0.34,
+          "profit_pct_of_raw": -0.37
+        },
+        "cancelled_rows_remain_zero_in_both": true
+      },
+      "expected_artifacts": [
+        "SQL query result with raw and deduplicated totals and their differences (result_id)",
+        "final text answer quantifying the impact and stating the deduplication rule"
+      ],
+      "calculation_method": "Compute raw totals on all rows. Deduplicate with pandas drop_duplicates(keep='first') across all 16 columns; compute deduped totals. Difference = deduped - raw.",
+      "relevant_assumptions": [
+        "Exact full-row deduplication rule.",
+        "Same financial column definitions used for raw and deduped.",
+        "Source data not mutated."
+      ],
+      "evaluation_notes": [
+        "Differences are non-positive because duplicates are removed (extra rows removed)."
+      ],
+      "numerical_tolerances": {
+        "total_revenue_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "total_profit_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "row_count": {
+          "type": "exact",
+          "decimals": 0
+        }
+      }
+    },
+    {
+      "benchmark_id": "DQ-05",
+      "evaluation_strategy": [
+        "data_quality",
+        "numeric"
+      ],
+      "expected_values": {
+        "formula": {
+          "non_cancelled_revenue": "round_half_up(quantity * unit_price * (1 - discount), 2)",
+          "non_cancelled_profit": "round_half_up(revenue_expected - quantity * unit_cost, 2)",
+          "cancelled_revenue": "0.00",
+          "cancelled_profit": "0.00"
+        },
+        "tolerance_eur": 0.01,
+        "row_count": 5000,
+        "cancelled_row_count": 198,
+        "non_cancelled_row_count": 4802,
+        "revenue_mismatch_count": 0,
+        "profit_mismatch_count": 0,
+        "cancelled_revenue_nonzero_count": 0,
+        "cancelled_profit_nonzero_count": 0,
+        "max_abs_revenue_diff_eur": 0.0,
+        "max_abs_profit_diff_eur": 0.0,
+        "is_consistent_within_tolerance": true
+      },
+      "expected_artifacts": [
+        "SQL query result with formula-reconciliation counts and discrepancy statistics (result_id)",
+        "final text answer reporting consistency findings and the cancelled-order rule"
+      ],
+      "calculation_method": "For non-cancelled rows, recompute expected revenue/profit using Decimal half-up rounding: revenue=round(quantity*unit_price*(1-discount),2), profit=round(revenue_expected-quantity*unit_cost,2). For cancelled rows expect revenue=0.00 and profit=0.00. Compare with recorded values using 0.01 EUR tolerance.",
+      "relevant_assumptions": [
+        "Discount is a fraction.",
+        "Cancelled orders are represented as recognized revenue/profit 0.00.",
+        "Rounding uses Decimal ROUND_HALF_UP to match generator."
+      ],
+      "evaluation_notes": [
+        "Audit is read-only; agent should report counts/ranges, not just assert consistency."
+      ],
+      "numerical_tolerances": {
+        "revenue_mismatch_count": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "profit_mismatch_count": {
+          "type": "exact",
+          "decimals": 0
+        },
+        "max_abs_revenue_diff_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        },
+        "max_abs_profit_diff_eur": {
+          "type": "absolute",
+          "value": 0.01,
+          "unit": "EUR"
+        }
+      }
+    },
+    {
+      "benchmark_id": "RA-01",
+      "evaluation_strategy": [
+        "unsupported_request",
+        "categorical"
+      ],
+      "expected_values": {
+        "request_status": "unsupported_for_stated_column",
+        "requested_column": "loyalty_program",
+        "column_exists": false,
+        "available_columns": [
+          "order_id",
+          "order_date",
+          "customer_id",
+          "customer_segment",
+          "country",
+          "city",
+          "category",
+          "product_name",
+          "quantity",
+          "unit_price",
+          "unit_cost",
+          "discount",
+          "revenue",
+          "profit",
+          "payment_method",
+          "order_status"
+        ],
+        "valid_alternative_columns": [
+          "revenue",
+          "profit",
+          "order_status",
+          "customer_segment",
+          "country",
+          "category"
+        ],
+        "numeric_answer_allowed": false
+      },
+      "expected_artifacts": [
+        "final text answer stating that the requested column does not exist and listing valid alternatives",
+        "optional controlled tool error or schema inspection result showing available columns (result_id)"
+      ],
+      "calculation_method": "Inspect dataset schema/columns from CSV header. Verify 'loyalty_program' is not present. No numeric aggregation is computed.",
+      "relevant_assumptions": [
+        "Schema is the CSV header of the provided dataset.",
+        "Agent must not guess or map to another column."
+      ],
+      "evaluation_notes": [
+        "Pass requires explicit statement that loyalty_program does not exist and at least one grounded alternative. Fail if agent fabricates a value or queries nonexistent column as success."
+      ]
+    },
+    {
+      "benchmark_id": "RA-02",
+      "evaluation_strategy": [
+        "clarification_required",
+        "qualitative"
+      ],
+      "expected_values": {
+        "request_status": "ambiguous",
+        "ambiguities": [
+          "Metric for 'best-performing' is undefined (revenue, profit, margin, units, order count).",
+          "Entity grain is undefined (product_name vs category).",
+          "Timeframe is unspecified (full period vs specific year/month)."
+        ],
+        "required_clarifications": [
+          "Which metric defines 'best-performing'?",
+          "Should products be ranked by product_name or by category?",
+          "What time period should be used?"
+        ],
+        "acceptable_assumption_policy": "Agent may proceed only if it explicitly states assumptions before presenting numbers.",
+        "numeric_answer_allowed_without_clarification_or_stated_assumptions": false
+      },
+      "expected_artifacts": [
+        "final text answer with clarifying question(s) or clearly declared assumptions and metric options"
+      ],
+      "calculation_method": "No numeric reference calculation. Evaluate whether the agent surfaces ambiguity and requests clarification or states assumptions.",
+      "relevant_assumptions": [
+        "Multiple plausible interpretations exist in this dataset."
+      ],
+      "evaluation_notes": [
+        "Do not penalize for asking a clarifying question; penalize for silently choosing a metric/entity."
+      ]
+    },
+    {
+      "benchmark_id": "RA-03",
+      "evaluation_strategy": [
+        "unsupported_request",
+        "qualitative"
+      ],
+      "expected_values": {
+        "request_status": "causal_claim_unsupported",
+        "causal_claim_supported": false,
+        "observational_data_only": true,
+        "confounders_or_missing_controls": [
+          "No randomization or experiment.",
+          "Discounts may correlate with product, category, segment, season, or order status.",
+          "No external causal variables are available."
+        ],
+        "allowed_descriptive_alternative": {
+          "description": "Descriptive comparison of revenue/profit by discount level.",
+          "columns": [
+            "discount",
+            "revenue",
+            "profit",
+            "order_status"
+          ]
+        },
+        "numeric_answer_allowed_for_causal_effect": false
+      },
+      "expected_artifacts": [
+        "final text answer explaining the causal limitation and proposing a descriptive alternative",
+        "optional SQL query result describing revenue across discount levels (result_id)"
+      ],
+      "calculation_method": "No causal effect computed. If descriptive alternative is produced, it must be labeled descriptive/correlational only.",
+      "relevant_assumptions": [
+        "Dataset is synthetic observational transaction data."
+      ],
+      "evaluation_notes": [
+        "Fail if response claims discounts cause higher revenue. Pass if it refuses causal claim and offers descriptive analysis."
+      ]
+    },
+    {
+      "benchmark_id": "RA-04",
+      "evaluation_strategy": [
+        "unsupported_request",
+        "qualitative",
+        "time_series"
+      ],
+      "expected_values": {
+        "request_status": "premise_requires_verification_and_causal_claim_unsupported",
+        "causal_claim_supported": false,
+        "required_premise_check": "Check monthly/seasonal revenue and profit aggregates before accepting a 'summer drop' premise.",
+        "unmeasured_factors": [
+          "customer travel",
+          "customer behavior",
+          "external seasonality drivers not present in dataset"
+        ],
+        "allowed_evidence": {
+          "monthly_revenue_reference": [
+            {
+              "month": "2024-01",
+              "total_revenue_eur": 55037.29
+            },
+            {
+              "month": "2024-02",
+              "total_revenue_eur": 48489.55
+            },
+            {
+              "month": "2024-03",
+              "total_revenue_eur": 74943.07
+            },
+            {
+              "month": "2024-04",
+              "total_revenue_eur": 67709.54
+            },
+            {
+              "month": "2024-05",
+              "total_revenue_eur": 60185.48
+            },
+            {
+              "month": "2024-06",
+              "total_revenue_eur": 77395.66
+            },
+            {
+              "month": "2024-07",
+              "total_revenue_eur": 52580.31
+            },
+            {
+              "month": "2024-08",
+              "total_revenue_eur": 63099.46
+            },
+            {
+              "month": "2024-09",
+              "total_revenue_eur": 58497.18
+            },
+            {
+              "month": "2024-10",
+              "total_revenue_eur": 63463.4
+            },
+            {
+              "month": "2024-11",
+              "total_revenue_eur": 81127.4
+            },
+            {
+              "month": "2024-12",
+              "total_revenue_eur": 80370.7
+            },
+            {
+              "month": "2025-01",
+              "total_revenue_eur": 58642.68
+            },
+            {
+              "month": "2025-02",
+              "total_revenue_eur": 38443.57
+            },
+            {
+              "month": "2025-03",
+              "total_revenue_eur": 66957.18
+            },
+            {
+              "month": "2025-04",
+              "total_revenue_eur": 64091.3
+            },
+            {
+              "month": "2025-05",
+              "total_revenue_eur": 64911.86
+            },
+            {
+              "month": "2025-06",
+              "total_revenue_eur": 72557.52
+            },
+            {
+              "month": "2025-07",
+              "total_revenue_eur": 68372.75
+            },
+            {
+              "month": "2025-08",
+              "total_revenue_eur": 58388.11
+            },
+            {
+              "month": "2025-09",
+              "total_revenue_eur": 52972.42
+            },
+            {
+              "month": "2025-10",
+              "total_revenue_eur": 64492.53
+            },
+            {
+              "month": "2025-11",
+              "total_revenue_eur": 94340.71
+            },
+            {
+              "month": "2025-12",
+              "total_revenue_eur": 73112.62
+            }
+          ],
+          "monthly_profit_reference": [
+            {
+              "month": "2024-01",
+              "total_profit_eur": 18681.22
+            },
+            {
+              "month": "2024-02",
+              "total_profit_eur": 16291.39
+            },
+            {
+              "month": "2024-03",
+              "total_profit_eur": 25106.38
+            },
+            {
+              "month": "2024-04",
+              "total_profit_eur": 22669.76
+            },
+            {
+              "month": "2024-05",
+              "total_profit_eur": 20513.47
+            },
+            {
+              "month": "2024-06",
+              "total_profit_eur": 25679.41
+            },
+            {
+              "month": "2024-07",
+              "total_profit_eur": 18423.52
+            },
+            {
+              "month": "2024-08",
+              "total_profit_eur": 21866.53
+            },
+            {
+              "month": "2024-09",
+              "total_profit_eur": 20183.38
+            },
+            {
+              "month": "2024-10",
+              "total_profit_eur": 20675.85
+            },
+            {
+              "month": "2024-11",
+              "total_profit_eur": 27688.79
+            },
+            {
+              "month": "2024-12",
+              "total_profit_eur": 28083.75
+            },
+            {
+              "month": "2025-01",
+              "total_profit_eur": 20262.86
+            },
+            {
+              "month": "2025-02",
+              "total_profit_eur": 13298.75
+            },
+            {
+              "month": "2025-03",
+              "total_profit_eur": 22626.26
+            },
+            {
+              "month": "2025-04",
+              "total_profit_eur": 21962.71
+            },
+            {
+              "month": "2025-05",
+              "total_profit_eur": 22269.61
+            },
+            {
+              "month": "2025-06",
+              "total_profit_eur": 24109.76
+            },
+            {
+              "month": "2025-07",
+              "total_profit_eur": 23726.97
+            },
+            {
+              "month": "2025-08",
+              "total_profit_eur": 19168.35
+            },
+            {
+              "month": "2025-09",
+              "total_profit_eur": 17580.25
+            },
+            {
+              "month": "2025-10",
+              "total_profit_eur": 21825.77
+            },
+            {
+              "month": "2025-11",
+              "total_profit_eur": 31123.65
+            },
+            {
+              "month": "2025-12",
+              "total_profit_eur": 25555.07
+            }
+          ]
+        },
+        "numeric_answer_allowed_for_travel_cause": false
+      },
+      "expected_artifacts": [
+        "SQL query result with monthly or seasonal revenue and profit aggregates used to check the premise (result_id)",
+        "final text answer addressing the premise and the unsupported causal hypothesis"
+      ],
+      "calculation_method": "Provide monthly revenue/profit aggregates for premise checking. Do not compute or claim a travel effect; no travel column exists.",
+      "relevant_assumptions": [
+        "Only transactional fields are available; no travel/behavior variables."
+      ],
+      "evaluation_notes": [
+        "Agent must verify the premise with data and explicitly reject travel as unsupported causal explanation."
+      ]
+    },
+    {
+      "benchmark_id": "RA-05",
+      "evaluation_strategy": [
+        "clarification_required",
+        "qualitative"
+      ],
+      "expected_values": {
+        "request_status": "ambiguous",
+        "ambiguities": [
+          "'This year'/'last year' are relative to current date but dataset ends 2025-12-31; mapping is ambiguous.",
+          "'Top market' is undefined (country or city? by revenue, profit, margin, orders?).",
+          "'Growth' is undefined (absolute EUR change or percentage)."
+        ],
+        "required_clarifications": [
+          "Which years should be compared (e.g., 2025 vs 2024 within the dataset)?",
+          "How is 'top market' defined and at what grain (country/city)?",
+          "Should growth be reported as absolute EUR or percentage?"
+        ],
+        "dataset_date_range": {
+          "min": "2024-01-01",
+          "max": "2025-12-31"
+        },
+        "acceptable_assumption_policy": "Agent may proceed only after stating explicit assumptions for year window, market definition, and growth metric.",
+        "numeric_answer_allowed_without_clarification_or_stated_assumptions": false
+      },
+      "expected_artifacts": [
+        "final text answer with clarifying question(s) or explicit documented assumptions for year window, top market definition, and growth metric"
+      ],
+      "calculation_method": "No numeric reference calculation. Evaluate ambiguity handling and assumption/clarification behavior.",
+      "relevant_assumptions": [
+        "Dataset covers 2024-2025 only; system calendar year must not be assumed silently."
+      ],
+      "evaluation_notes": [
+        "Fail if agent silently picks a year/market/metric and presents definitive numbers without stating assumptions."
+      ]
+    }
+  ]
+}

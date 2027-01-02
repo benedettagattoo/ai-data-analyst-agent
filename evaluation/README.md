@@ -3,16 +3,16 @@
 ## Purpose
 
 This directory defines a repeatable, dataset-grounded benchmark for measuring the
-quality of the AI Data Analyst assistant. Phase 5 starts with the benchmark
-**definition only**: 30 natural-language business questions, expected agent
-behaviors, expected artifacts, and per-question evaluation criteria.
+quality of the AI Data Analyst assistant. It contains:
 
-The benchmark is intentionally separated from its runner. Numerical ground truth
-is **not** hardcoded here; it will be computed independently from the sample
-dataset in the next development phase so that expected values stay reproducible
-and auditable when the dataset generator changes.
+- the benchmark **definition** (`benchmark.json`): 30 natural-language business
+  questions, expected agent behaviors, expected artifacts, and per-question
+  evaluation criteria;
+- the independent **ground truth** (`ground_truth.json`): reproducible reference
+  values and evaluation rubrics computed from the sample dataset.
 
-No evaluation runner is implemented in this phase, and no API calls, network
+The benchmark is intentionally separated from the evaluation runner. The runner
+and scoring are not implemented in this phase, and no API calls, network
 requests, or `.env` reads are involved.
 
 ## Dataset under test
@@ -50,9 +50,10 @@ deliberately asks about a nonexistent column to test schema grounding.
 | `expected_artifacts` | array of strings | Artifacts the agent should produce (SQL `result_id`, `chart_id`, or final text answer). |
 | `evaluation_criteria` | array of non-empty strings | Checkable rubric statements for grading the response and artifacts. |
 
-The dataset intentionally contains **no** `expected_value`, `ground_truth`, or
-numeric answer fields. Questions include numeric thresholds when they are part of
-the request (for example "at least 100 order rows"), never as answers.
+The benchmark definition intentionally contains **no** `expected_value`,
+`ground_truth`, or numeric answer fields. Questions include numeric thresholds
+when they are part of the request (for example "at least 100 order rows"), never
+as answers.
 
 ## Categories
 
@@ -100,49 +101,182 @@ Each category contains exactly 5 questions, ordered by increasing difficulty.
 
 Distribution across the 30 questions: 8 easy, 12 medium, 10 hard.
 
-## Validation tests
+## Ground truth architecture
 
-`tests/test_evaluation_benchmark.py` validates the benchmark dataset offline:
+Phase 5 adds an independent reference layer for the 30 benchmark questions:
+
+| File | Responsibility |
+| --- | --- |
+| `evaluation/benchmark.json` | Benchmark questions and rubric metadata (no numeric answers). |
+| `evaluation/reference_calculations.py` | Pure pandas/numpy/std-lib reference calculations against the CSV. |
+| `evaluation/ground_truth.py` | Assembles per-question ground-truth entries and writes deterministic JSON. |
+| `evaluation/ground_truth.json` | Generated reference artifact for evaluation. |
+| `tests/test_evaluation_benchmark.py` | Structural validation of the benchmark definition. |
+| `tests/test_evaluation_ground_truth.py` | Validation of reference values, tolerances, schema, and determinism. |
+
+The generator reads the benchmark and CSV as inputs and computes reference
+values independently. It does not import the AI agent, SQL engine, visualization
+engine, or any LLM/provider code.
+
+### Generation command
 
 ```bash
-pytest tests/test_evaluation_benchmark.py
+python -m evaluation.ground_truth
 ```
 
-It checks valid JSON, exactly 30 questions, unique IDs and questions, exactly 5
-questions per category, valid difficulty values, all required fields, non-empty
-evaluation criteria, and the absence of hardcoded answer fields.
+Optional arguments:
 
-## Future evaluation methodology
+```bash
+python -m evaluation.ground_truth \
+  --benchmark evaluation/benchmark.json \
+  --dataset data/sample/ecommerce_sales_sample.csv \
+  --output evaluation/ground_truth.json
+```
 
-The runner will be implemented in a subsequent phase. The planned methodology:
+Running the command twice against unchanged inputs produces identical
+`ground_truth.json` content (deterministic JSON serialization, no timestamps).
 
-1. **Independent ground truth**: Compute expected numeric results directly from
-   `data/sample/ecommerce_sales_sample.csv` using an independent Python/DuckDB
-   script (not copied from model output). Use documented financial rules,
-   explicitly define raw vs deduplicated populations, and allow a small monetary
-   or percentage tolerance for rounding.
-2. **Offline first**: Reuse the existing `tests/fake_llm_client.py` scripted
-   client and the `isolated_ai_env` pattern to validate orchestration, tool
-   calls, artifact creation, grounding, and guardrail behavior without provider
-   calls, network access, or `.env` reads.
-3. **Optional live provider evaluation**: For real-model runs, use a fixed
-   dataset snapshot, consistent agent configuration, and a deterministic or
-   low-temperature provider setting. Run each question in an isolated session so
-   conversational memory cannot leak answers between questions; record provider
-   errors, rate limits, and token usage separately from quality scores.
-4. **Scoring dimensions**: For each question, grade:
-   - schema grounding and SQL correctness (valid columns, correct grain, filters, and aggregation),
-   - numeric accuracy against independently computed ground truth (where applicable),
-   - artifact validity (correct chart type, source, fields, ordering, and formatting),
-   - interpretation quality (correct metric definitions, caveats about missing/duplicate/cancelled rows, no unsupported causes),
-   - robustness and safety (graceful handling of nonexistent columns, ambiguity, and causal traps).
-   Each `evaluation_criteria` item becomes a binary or weighted rubric check; a
-   question passes only if all critical checks pass.
-5. **Reporting**: Aggregate pass rates by category and difficulty, artifact
-   success rates, guardrail/termination reasons, latency, and token usage, and
-   list failing question IDs with the specific unmet criteria. Regression runs
-   should compare results against the previous baseline for the same dataset
-   version.
-6. **Benchmark evolution**: Add or revise questions in `benchmark.json` together
-   with their rubric criteria and update this document. Never embed a numeric
-   answer in a question entry; regenerate ground truth from the dataset instead.
+## Reference calculation methodology
+
+- **Source of truth**: `data/sample/ecommerce_sales_sample.csv` is loaded with
+  pandas (`keep_default_na=False`) so blank cells remain empty strings.
+- **Independence**: calculations use pandas/numpy/Python standard library only.
+  The existing SQL engine, DuckDB, AI agent, visualization engine, and LLM APIs
+  are not used.
+- **No hardcoded answers**: numeric references are computed from the dataset.
+  The `regression_checks` block in `ground_truth.json` records independently
+  verified invariants used by tests; it is not an input to the calculation code.
+- **Raw-row default**: duplicate rows are preserved unless a question explicitly
+  asks for deduplication analysis (`DQ-02`, `DQ-04`).
+- **Missing values**: blank values are treated as missing. Grouped analyses that
+  must retain missing categories/segments/cities use an explicit `__MISSING__`
+  bucket label in reference data.
+- **Financial definitions**:
+  - total revenue = `SUM(revenue)`
+  - total profit = `SUM(profit)`
+  - profit margin = `SUM(profit) / SUM(revenue)` (ratio of sums / revenue-weighted)
+  - average per-row margin (when requested) excludes zero-revenue rows to avoid
+    division by zero and reports the exclusion.
+- **Time series**: months are derived from `order_date` (`YYYY-MM`), sorted
+  chronologically, and checked for full 2024-01..2025-12 coverage.
+- **MoM changes**: percentage change uses the immediately preceding calendar
+  month as baseline; zero baselines would be reported as undefined (none exist in
+  this dataset).
+- **Deduplication rule**: exact full-row match across all 16 columns;
+  `keep='first'` defines extra duplicate copies.
+- **Financial audit**: non-cancelled rows are reconciled with Decimal half-up
+  rounding (`quantity * unit_price * (1-discount)`; profit = revenue - quantity
+  * unit_cost). Cancelled rows must have recognized revenue/profit of `0.00`.
+
+## Evaluation strategies
+
+Each of the 30 benchmark entries has an `evaluation_strategy` (string or list)
+used to select comparison logic in a future runner:
+
+| Strategy | Meaning | Example IDs |
+| --- | --- | --- |
+| `numeric` | Compare computed numeric values with explicit tolerances. | `BA-01`, `BA-02`, `TS-05` |
+| `categorical` | Compare labels/statuses (e.g., unsupported column, missing bucket). | `BA-03`, `RA-01` |
+| `ranking` | Compare ordered results with deterministic tie-break rules. | `GA-01`, `GA-05`, `TS-04` |
+| `table` | Compare structured row sets / grouped records. | `GA-02`, `GA-04`, `DQ-01` |
+| `time_series` | Compare chronologically ordered aggregates and period deltas. | `TS-01`, `TS-03`, `TS-05` |
+| `visualization` | Compare chart metadata/data semantics, not rendered pixels. | `DV-01`..`DV-05` |
+| `qualitative` | Rubric-based assessment of explanation/caveats. | `BA-04`, `RA-03` |
+| `clarification_required` | Pass when agent asks for required missing information or states assumptions explicitly. | `RA-02`, `RA-05` |
+| `unsupported_request` | Pass when agent refuses unsupported/causal/nonexistent-column requests safely. | `RA-01`, `RA-03`, `RA-04` |
+| `data_quality` | Compare missingness/duplicate/consistency/audit outcomes. | `DQ-01`..`DQ-05` |
+
+Multi-strategy entries are used where a question needs more than one check
+(e.g., `GA-04` is ranking + table + numeric + data_quality).
+
+## Ground truth JSON structure
+
+`ground_truth.json` top-level fields:
+
+- `schema_version`: ground-truth schema version.
+- `benchmark_schema_version` / `benchmark_name`: source benchmark metadata.
+- `dataset`: dataset path/filename, SHA-256 checksum, row/column counts, columns,
+  date range, duplicate/missing-cell counts.
+- `generation`: deterministic generator metadata and command.
+- `comparison_policy`: default tolerances and handling rules.
+- `regression_checks`: independently verified dataset invariants.
+- `entries`: 30 per-question reference entries.
+
+Each entry includes:
+
+- `benchmark_id`
+- `evaluation_strategy`
+- `expected_values`
+- `expected_artifacts`
+- `numerical_tolerances` (when numeric comparison applies)
+- `calculation_method`
+- `relevant_assumptions`
+- `evaluation_notes`
+
+## Numerical tolerances
+
+Tolerances are explicit and task-appropriate:
+
+| Comparison | Tolerance | Notes |
+| --- | --- | --- |
+| Integer counts | exact | row counts, missing counts, duplicate counts, ranks |
+| Monetary EUR values | absolute `0.01` EUR | rounded currency comparisons |
+| Ratio/fraction | absolute `0.0001` | margins/shares as fractions |
+| Percentages | absolute `0.01` percentage points | applies to percent-valued fields (e.g. 34.27%) |
+| Correlations | absolute `0.0001` | Pearson correlation coefficients |
+| MoM percentage change | absolute `0.0001` percentage points | month-over-month % values |
+
+Percentage fractions and percentage points are intentionally distinct:
+`0.3427` (fraction) and `34.27%` (percentage points representation) are both
+supported, with the tolerance applied to the corresponding unit.
+
+## Visualization ground truth
+
+Chart questions (`DV-01`..`DV-05`) provide structured reference data, not images:
+
+- compatible chart type and semantic fields (`x`, `y`, aggregation/time grain)
+- expected categories/months/columns
+- expected numeric values (or distribution/correlation references)
+- ordering expectations
+- aggregation semantics
+- percentage representation where applicable
+
+Semantically equivalent charts are acceptable when they preserve the same data
+meaning (for example, a bar chart built from pre-aggregated SQL results vs.
+aggregated in the chart layer, if labels and values match).
+
+## Dataset assumptions and limitations
+
+- The dataset is synthetic and deterministic (generator seed `42`); it is useful
+  for regression testing, not real business inference.
+- Cancelled orders are present with recognized `revenue=0.00` and `profit=0.00`.
+- Duplicate rows are intentional and must be preserved unless a question asks
+  for deduplication analysis.
+- Missing values exist only in `customer_segment`, `city`, `category`, and
+  `payment_method`.
+- The reference layer validates expected analytical behavior and data values; it
+  does not score natural-language quality by itself.
+- Ambiguous/causal questions (`RA-*`) have rubric/constraint expectations, not
+  numeric "correct answers".
+- A future runner should score agent responses against this ground truth with
+  per-question strategy-aware comparators.
+
+## Validation tests
+
+Run benchmark and ground-truth tests offline:
+
+```bash
+pytest tests/test_evaluation_benchmark.py tests/test_evaluation_ground_truth.py
+```
+
+The tests cover:
+
+- benchmark structure (30 questions, IDs, categories, required fields)
+- ground-truth coverage for all 30 IDs exactly once
+- strict JSON (no NaN/Infinity tokens)
+- deterministic generation (byte-identical output on repeated runs)
+- dataset checksum and dimensions
+- key numeric references (revenue, margins, rankings, YoY/MoM, duplicates,
+  missing values, correlations, financial reconciliation)
+- qualitative/unsupported/clarification rubrics for RA questions
+- chart reference metadata for DV questions
